@@ -152,6 +152,22 @@ class SessionManager:
             threading.Thread(target=self._finalize, args=(session_id, active), daemon=True).start()
             return get_session(session_id)
 
+    def discard(self, session_id):
+        """Remove an unfinished failed capture so a new session can start."""
+        with self.lock:
+            state = get_session(session_id)
+            if state["status"] not in ("interrumpida", "error") or state["meeting_id"]:
+                raise database.ConflictError("Solo se puede descartar una captura interrumpida o fallida sin resultados guardados.")
+            if self.active and self.active[0] == session_id:
+                _, capture, transcriber = self.active
+                capture.stop()
+                transcriber.stop()
+                self.active = None
+            clean_workspace(session_id)
+            with database.connection() as conn:
+                conn.execute("DELETE FROM live_sessions WHERE id=?", (session_id,))
+            return {"id": session_id, "descartada": True}
+
     def _finalize(self, session_id, active):
         try:
             if active:
@@ -164,7 +180,7 @@ class SessionManager:
                 meeting = database.get_meeting(state["meeting_id"])
             else:
                 transcription = ResultadoTranscripcion.model_validate(
-                    final_transcription(workspace(session_id))).model_dump()
+                    final_transcription(workspace(session_id), state["user_name"])).model_dump()
                 meeting = database.create_meeting({"request_id": session_id, "title": state["title"],
                     "userName": state["user_name"], "fileName": "Captura en vivo",
                     "transcription": transcription})
@@ -208,17 +224,34 @@ class SessionManager:
 manager = SessionManager()
 _window_lock = threading.Lock()
 _window_process = None
+_window_source_stamp = None
+
+
+def _other_window_open():
+    from PySide6.QtCore import QLockFile
+    lock_path = ROOT / "backend/data/ventana-flotante.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(lock_path))
+    if not lock.tryLock(0):
+        return True
+    lock.unlock()
+    return False
 
 
 def open_floating_window():
-    global _window_process
+    global _window_process, _window_source_stamp
     if os.name != "nt":
         raise HTTPException(503, "La ventana flotante está preparada para Windows.")
     if importlib.util.find_spec("PySide6") is None:
         raise HTTPException(503, "Falta PySide6. Instala las dependencias de backend/requirements.txt.")
     with _window_lock:
+        source_stamp = (ROOT / "scripts/floating_window.py").stat().st_mtime_ns
         if _window_process is not None and _window_process.poll() is None:
+            if _window_source_stamp != source_stamp:
+                raise HTTPException(409, "Hay una ventana flotante anterior abierta. Ciérrala y vuelve a pulsar Abrir ventana flotante para cargar los cambios.")
             return {"abierta": True, "ya_estaba_abierta": True}
+        if _other_window_open():
+            raise HTTPException(409, "Ya hay una ventana flotante abierta. Ciérrala y vuelve a pulsar Abrir ventana flotante para cargar los cambios.")
         try:
             _window_process = subprocess.Popen(
                 [sys.executable, str(ROOT / "scripts/floating_window.py")],
@@ -226,6 +259,7 @@ def open_floating_window():
                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as exc:
             raise HTTPException(503, "No se pudo abrir la ventana flotante.") from exc
+        _window_source_stamp = source_stamp
         return {"abierta": True, "ya_estaba_abierta": False}
 
 
@@ -278,3 +312,8 @@ def mark_session(session_id: str):
 @router.post("/sesiones/{session_id}/finalizar", status_code=202)
 def finish_session(session_id: str):
     return manager.finish(session_id)
+
+
+@router.post("/sesiones/{session_id}/descartar")
+def discard_session(session_id: str):
+    return manager.discard(session_id)

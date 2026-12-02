@@ -15,7 +15,8 @@ import database
 import live_sessions
 from live_audio import SAMPLE_RATE, mixed_samples, read_track
 from live_sessions import SessionManager, StartSession
-from live_transcription import LiveTranscriber
+from live_transcription import LiveTranscriber, final_transcription
+from speaker_diarization import label_segments
 import test_workflow as workflow
 
 TRANSCRIPTION = workflow.TRANSCRIPTION
@@ -95,6 +96,7 @@ class LiveSessionTests(unittest.TestCase):
              patch("live_sessions.final_transcription", return_value=TRANSCRIPTION), \
              patch("database.claim_analysis", return_value=False):
             sid = self.manager.start(StartSession(userName="Juan"))["id"]
+            self.assertEqual(self.request("POST", f"/api/en-vivo/sesiones/{sid}/descartar")[0], 409)
             self.manager.mark(sid)
             self.manager.finish(sid)
             ready = self.wait_for(sid, "lista")
@@ -129,6 +131,26 @@ class LiveSessionTests(unittest.TestCase):
             self.manager.finish(sid)
             self.wait_for(sid, "lista")
 
+    def test_interrupted_session_can_be_discarded_and_new_capture_started(self):
+        with patch("live_sessions.manager", self.manager), patch("live_sessions.AudioCapture", FakeCapture), \
+             patch("live_sessions.LiveTranscriber", FakeTranscriber):
+            sid = self.manager.start(StartSession(userName="Juan"))["id"]
+            self.manager.mark(sid)
+            self.manager.shutdown()
+            self.assertEqual(live_sessions.get_session(sid)["status"], "interrumpida")
+            fresh = self.manager.start(StartSession(userName="Juan"))
+            self.assertEqual(fresh["status"], "capturando")
+            self.assertNotEqual(fresh["id"], sid)
+            self.assertTrue(live_sessions.workspace(sid).exists())
+            status, result = self.request("POST", f"/api/en-vivo/sesiones/{sid}/descartar")
+            self.assertEqual(status, 200)
+            self.assertTrue(result["descartada"])
+            self.assertFalse(live_sessions.workspace(sid).exists())
+            with database.connection() as conn:
+                self.assertIsNone(conn.execute("SELECT id FROM live_sessions WHERE id=?", (sid,)).fetchone())
+                self.assertIsNone(conn.execute("SELECT id FROM live_marks WHERE session_id=?", (sid,)).fetchone())
+            self.assertEqual(live_sessions.get_session(fresh["id"])["status"], "capturando")
+
     def test_restart_during_analysis_reuses_saved_text_without_audio(self):
         sid = str(uuid4())
         with database.connection() as conn:
@@ -153,6 +175,40 @@ class LiveSessionTests(unittest.TestCase):
         self.assertAlmostEqual(result[1], 2000 / 32768)
         self.assertEqual(len(read_track(directory, "microfono", 0, 2)), 2)
 
+    def test_final_transcription_keeps_sources_and_anonymous_remote_voice(self):
+        directory = Path(self.temp.name)
+        samples = np.full(SAMPLE_RATE * 3, 1200, dtype="<i2")
+        for track in ("sistema", "microfono"):
+            samples.tofile(directory / (track + ".pcm"))
+        own = ([{"inicio": 0, "fin": 1.5, "texto": "Yo voy a revisar los bocetos."}], "es", "small")
+        remote = ([{"inicio": 1, "fin": 2.8, "texto": "Te envío el diseño."}], "es", "small")
+        with patch("live_transcription.transcribe_samples", side_effect=[own, remote]), \
+             patch("live_transcription.diarize_system", return_value=([(1, 2.8, "remoto-1")], "listo")):
+            result = final_transcription(directory, "Juan")
+        self.assertEqual([item["hablante_id"] for item in result["segmentos"]], ["microfono", "remoto-1"])
+        self.assertEqual(result["hablantes"][0]["nombre"], "Juan")
+        self.assertIsNone(result["hablantes"][1]["nombre"])
+
+    def test_ambiguous_remote_overlap_stays_unidentified(self):
+        segments = [{"inicio": 0, "fin": 2, "texto": "Frase con dos voces"}]
+        label_segments(segments, [(0, 1, "remoto-1"), (1, 2, "remoto-2")])
+        self.assertNotIn("hablante_id", segments[0])
+
+    def test_confirmed_remote_name_creates_reviewable_first_person_proposal(self):
+        transcription = {**TRANSCRIPTION,
+            "texto": "Yo voy a revisar los bocetos.",
+            "segmentos": [{"inicio": 0, "fin": 2, "texto": "Yo voy a revisar los bocetos.", "hablante_id": "remoto-1"}],
+            "hablantes": [{"id": "remoto-1", "nombre": None, "origen": "sistema", "confirmado": False}]}
+        meeting = database.create_meeting({"request_id": str(uuid4()), "title": "Diseño", "userName": "Juan",
+            "fileName": "Captura en vivo", "transcription": transcription})
+        database.finish_analysis(meeting["id"], {"pendientes": [], "por_confirmar": [], "resumen": {"temas": [], "acuerdos": [], "conclusiones": []}})
+        url = f"/api/reuniones/{meeting['id']}/hablantes/remoto-1"
+        self.assertEqual(self.request("PATCH", url, {"nombre": "Juan"})[0], 200)
+        updated = database.get_meeting(meeting["id"])
+        self.assertEqual(updated["hablantes"][0]["nombre"], "Juan")
+        self.assertEqual(len(updated["por_confirmar"]), 1)
+        self.assertEqual(updated["por_confirmar"][0]["descripcion"], "revisar los bocetos")
+
     def test_http_routes_expose_live_session_controls(self):
         with patch("live_sessions.manager", self.manager), patch("live_sessions.AudioCapture", FakeCapture), \
              patch("live_sessions.LiveTranscriber", FakeTranscriber), \
@@ -171,6 +227,7 @@ class LiveSessionTests(unittest.TestCase):
 
     def test_floating_window_launch_reuses_running_process(self):
         with patch.object(live_sessions, "_window_process", None), \
+             patch.object(live_sessions, "_other_window_open", return_value=False), \
              patch("live_sessions.subprocess.Popen") as launch:
             launch.return_value.poll.return_value = None
             status, first = self.request("POST", "/api/en-vivo/ventana")
@@ -180,6 +237,15 @@ class LiveSessionTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertTrue(second["ya_estaba_abierta"])
             launch.assert_called_once()
+
+    def test_external_floating_window_reports_that_it_must_be_closed(self):
+        with patch.object(live_sessions, "_window_process", None), \
+             patch.object(live_sessions, "_other_window_open", return_value=True), \
+             patch("live_sessions.subprocess.Popen") as launch:
+            status, response = self.request("POST", "/api/en-vivo/ventana")
+        self.assertEqual(status, 409)
+        self.assertIn("Ciérrala", response["detail"])
+        launch.assert_not_called()
 
     def test_incremental_preview_keeps_boundary_speech_once(self):
         directory = Path(self.temp.name)

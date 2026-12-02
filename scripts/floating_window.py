@@ -1,6 +1,7 @@
 """Always-on-top meeting controls. The backend owns recording and analysis."""
 import argparse
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
@@ -83,6 +84,9 @@ class FloatingWindow(QWidget):
         self.drag_offset = None
         self._desired_height = None
         self._resize_queued = False
+        self._request_generation = 0
+        self._shown_duration = 0.0
+        self._clock_started = None
         self.settings = QSettings("meet-notes", "floating-window")
         self.setWindowTitle("meet-notes · Captura en vivo")
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint |
@@ -97,6 +101,10 @@ class FloatingWindow(QWidget):
         self.timer.setInterval(1500)
         self.timer.timeout.connect(self._poll)
         self.timer.start()
+        self.clock_timer = QTimer(self)
+        self.clock_timer.setInterval(250)
+        self.clock_timer.timeout.connect(self._tick_clock)
+        self.clock_timer.start()
         if preview:
             self._apply({"id": "vista-previa", "status": "capturando", "duration": 1421,
                 "segmentos": [{"texto": "Estamos revisando el diseño de la pantalla de registro."}],
@@ -184,6 +192,7 @@ class FloatingWindow(QWidget):
         shell_layout.addWidget(header)
 
         body = QFrame()
+        self.body = body
         body.setObjectName("body")
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(12, 9, 12, 11)
@@ -195,14 +204,15 @@ class FloatingWindow(QWidget):
         self.notice.hide()
         body_layout.addWidget(self.notice)
         self.pages = CompactStack()
-        self.pages.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        # The stack must not keep the setup page's old height after a state change.
+        self.pages.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.pages.setMinimumHeight(0)
         body_layout.addWidget(self.pages)
         self._build_setup()
         self._build_recording()
         self._build_finished()
         shell_layout.addWidget(body)
-        self.setFixedWidth(390)
+        self.setFixedWidth(360)
 
     def _build_setup(self):
         page = QWidget()
@@ -284,10 +294,12 @@ class FloatingWindow(QWidget):
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.finish_heading = QLabel("Procesando la reunión…")
         self.finish_heading.setObjectName("preview")
+        self.finish_heading.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.finish_heading)
         self.finish_detail = QLabel("Conservamos la transcripción mientras termina el análisis.")
         self.finish_detail.setObjectName("hint")
         self.finish_detail.setWordWrap(True)
+        self.finish_detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.finish_detail)
         row = QHBoxLayout()
         self.results_button = QPushButton("Abrir resultados")
@@ -312,6 +324,17 @@ class FloatingWindow(QWidget):
         self.pending = False
         self.polling = False
         self._buttons_enabled(True)
+        self.start_button.setText("Iniciar escucha")
+        if self.current:
+            if self.current["status"] in ("capturando", "pausada"):
+                self.state_line.setText("◌ Captura pausada" if self.current["status"] == "pausada"
+                                        else "● Audio del sistema y micrófono activos")
+                self.mark_button.setEnabled(self.current["status"] == "capturando")
+            elif self.current["status"] in ("interrumpida", "error"):
+                self.results_button.setText("Reintentar finalización")
+                self.results_button.setEnabled(True)
+                self.new_button.setText("Nueva reunión")
+                self.new_button.setEnabled(True)
         self.notice.setStyleSheet("")
         self.notice.setText(message)
         self.notice.show()
@@ -328,18 +351,32 @@ class FloatingWindow(QWidget):
 
     def _fit_page(self):
         page = self.pages.currentWidget()
+        page.layout().invalidate()
         page.layout().activate()
-        # Marco exterior (18), encabezado (64), márgenes del cuerpo (20) y bordes (2).
-        height = 104 + page.sizeHint().height()
+        page_height = page.sizeHint().height()
+        extra = 0
         if self.notice.isVisible():
-            height += self.notice.sizeHint().height() + self.body_layout.spacing()
+            extra = self.notice.sizeHint().height() + self.body_layout.spacing()
+        # Fix each nested layer. Otherwise the stack can retain the height of
+        # the setup screen even when the top-level window requests a shrink.
+        self.pages.setFixedHeight(page_height)
+        self.body.setFixedHeight(22 + page_height + extra)
+        self.shell.setFixedHeight(64 + self.body.height())
+        height = 18 + self.shell.height()
         self._desired_height = height
         self.setFixedHeight(height)
-        self.resize(self.width(), height)
+        self.setGeometry(self.x(), self.y(), self.width(), height)
+        # On Windows the native frameless window can apply the old stack size
+        # once more after this call. Enforce the new geometry in the next turn.
+        QTimer.singleShot(0, self._enforce_height)
+        QTimer.singleShot(80, self._enforce_height)
 
     def _enforce_height(self):
         self._resize_queued = False
-        if self._desired_height is not None and self.height() != self._desired_height:
+        if self._desired_height is None:
+            return
+        if self.height() != self._desired_height:
+            self.setFixedHeight(self._desired_height)
             self.setGeometry(self.x(), self.y(), self.width(), self._desired_height)
 
     def _devices_ready(self, response):
@@ -356,7 +393,7 @@ class FloatingWindow(QWidget):
 
     def _existing_session(self, sessions):
         current = next((item for item in sessions if item["status"] in
-            ("capturando", "pausada", "finalizando", "analizando", "interrumpida")), None)
+            ("capturando", "pausada", "finalizando", "analizando")), None)
         if current:
             self._apply(current)
 
@@ -375,9 +412,11 @@ class FloatingWindow(QWidget):
             return
         self.settings.setValue("userName", name)
         self.pending = True
+        self._request_generation += 1
         self.last_action = None
         self._buttons_enabled(False)
         self._clear_notice()
+        self.start_button.setText("Iniciando…")
         self._run(lambda: api.start(name, self.title_input.text().strip() or "Reunión en vivo",
             self.system_combo.currentData(), self.microphone_combo.currentData()), self._action_done)
 
@@ -388,10 +427,17 @@ class FloatingWindow(QWidget):
         if not self.session_id or self.pending:
             return
         self.pending = True
+        self._request_generation += 1
         self.last_action = verb
         self._buttons_enabled(False)
         self._clear_notice()
-        self._run(lambda: api.action(self.session_id, verb), self._action_done)
+        self.state_line.setText({"pausar": "Pausando captura…", "reanudar": "Reanudando captura…",
+                                 "marcar": "Guardando momento…", "finalizar": "Finalizando captura…"}[verb])
+        if verb == "finalizar":
+            self.results_button.setText("Reintentando…")
+            self.results_button.setEnabled(False)
+        session_id = self.session_id
+        self._run(lambda: api.action(session_id, verb), self._action_done)
 
     def _action_done(self, state):
         action = self.last_action
@@ -412,16 +458,36 @@ class FloatingWindow(QWidget):
         if not self.session_id or self.polling or self.pending or self.preview:
             return
         self.polling = True
+        generation = self._request_generation
+        session_id = self.session_id
         def done(state):
             self.polling = False
-            self._apply(state)
-        self._run(lambda: api.session(self.session_id), done, self._error)
+            if generation == self._request_generation and not self.pending and session_id == self.session_id:
+                self._apply(state)
+        def failed(message):
+            self.polling = False
+            if generation == self._request_generation and not self.pending:
+                self.notice.setText(message)
+                self.notice.show()
+                self._fit_page()
+        self._run(lambda: api.session(session_id), done, failed)
+
+    def _tick_clock(self):
+        if self.current and self.current["status"] == "capturando" and self._clock_started is not None:
+            self._shown_duration = max(self._shown_duration, self._clock_base + time.monotonic() - self._clock_started)
+            self.rec_text.setText("REC " + clock(self._shown_duration))
 
     def _apply(self, state):
+        new_session = state["id"] != self.session_id
         self.session_id = state["id"]
         self.current = state
         status = state["status"]
-        self.rec_text.setText(("PAUSA " if status == "pausada" else "REC ") + clock(state["duration"]))
+        if new_session:
+            self._shown_duration = 0.0
+        self._shown_duration = max(float(state["duration"]), self._shown_duration)
+        self._clock_base = self._shown_duration
+        self._clock_started = time.monotonic() if status == "capturando" else None
+        self.rec_text.setText(("PAUSA " if status == "pausada" else "REC ") + clock(self._shown_duration))
         self.rec.setVisible(status in ("capturando", "pausada"))
         if status in ("capturando", "pausada"):
             self.pages.setCurrentIndex(1)
@@ -429,6 +495,7 @@ class FloatingWindow(QWidget):
             self.state_line.setText("◌ Captura pausada" if status == "pausada" else "● Audio del sistema y micrófono activos")
             self.pause_button.setText("Reanudar" if status == "pausada" else "Pausar")
             self._buttons_enabled(True)
+            self.start_button.setText("Iniciar escucha")
             self.mark_button.setEnabled(status == "capturando")
             segments = state.get("segmentos") or []
             self.preview_line.setText("Último: " + segments[-1]["texto"] if segments else
@@ -448,17 +515,23 @@ class FloatingWindow(QWidget):
             self.results_button.setVisible(status in ("lista", "interrumpida", "error"))
             self.results_button.setEnabled(status in ("lista", "interrumpida", "error") and
                 (status != "lista" or bool(state.get("meeting_id"))))
-            self.new_button.setVisible(status == "lista")
+            self.new_button.setText("Nueva reunión")
+            self.new_button.setVisible(status == "lista" or (status in ("interrumpida", "error") and not state.get("meeting_id")))
+            self.new_button.setEnabled(True)
         self._fit_page()
 
     def _show_setup(self):
+        self._request_generation += 1
         self.session_id = None
         self.current = None
+        self._shown_duration = 0.0
+        self._clock_started = None
         self.pages.setCurrentIndex(0)
         self.rec.hide()
         self.subtitle.setText("Captura local de reuniones")
         self._clear_notice()
         self._buttons_enabled(True)
+        self.start_button.setText("Iniciar escucha")
         self._fit_page()
 
     def _results_or_retry(self):

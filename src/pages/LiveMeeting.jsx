@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowUpRight, CircleDot, Mic2, MonitorSpeaker, Play } from "lucide-react";
 import { PageHeading } from "../components/UI.jsx";
 import { liveHandoff } from "../lib/liveHandoff.js";
-import { listLiveSessions, openFloatingWindow } from "../services/api.js";
+import { discardLiveSession, listLiveSessions, openFloatingWindow, retryLiveSession } from "../services/api.js";
 
 const labels = { capturando: "Escuchando", pausada: "Pausada", finalizando: "Transcribiendo",
   analizando: "Analizando", lista: "Lista", interrumpida: "Interrumpida", error: "Requiere atención" };
@@ -44,6 +44,26 @@ export default function LiveMeeting() {
     } catch (failure) { setError(failure.message); }
     finally { setLoading(false); }
   }
+  async function discard(sessionId) {
+    setLoading(true); setError(""); setNotice("");
+    try {
+      await discardLiveSession(sessionId);
+      if (trackedSession.current === sessionId) trackedSession.current = null;
+      const result = await listLiveSessions();
+      setSessions(result.items);
+      setNotice("Captura fallida descartada. Ya puedes iniciar una reunión nueva.");
+    } catch (failure) { setError(failure.message); }
+    finally { setLoading(false); }
+  }
+  async function retry(sessionId) {
+    setLoading(true); setError(""); setNotice("");
+    try {
+      await retryLiveSession(sessionId);
+      trackedSession.current = sessionId;
+      setNotice("Reintentando la transcripción de la captura guardada.");
+    } catch (failure) { setError(failure.message); }
+    finally { setLoading(false); }
+  }
   const latest = sessions[0];
   return <>
     <PageHeading eyebrow="CAPTURA EN VIVO" title="Escucha una reunión en tu computadora">
@@ -63,7 +83,7 @@ export default function LiveMeeting() {
       <aside className="card live-guide" aria-label="Cómo se captura el audio">
         <div><MonitorSpeaker size={22} aria-hidden="true" /><div><h2>Audio de la reunión</h2><p className="help">Se toma de la salida de sonido de Windows, incluso cuando usas audífonos.</p></div></div>
         <div><Mic2 size={22} aria-hidden="true" /><div><h2>Tu micrófono</h2><p className="help">Se guarda en una pista separada antes de combinar el audio para la transcripción.</p></div></div>
-        <p className="help">La captura incluye otros sonidos que reproduzca esta computadora. La versión actual no identifica por nombre a los demás hablantes.</p>
+        <p className="help">La captura incluye otros sonidos que reproduzca esta computadora. Los nombres de las voces remotas se confirman en Resultados.</p>
       </aside>
     </div>
     {latest && <section className="card live-recent" aria-labelledby="live-recent-title">
@@ -71,6 +91,14 @@ export default function LiveMeeting() {
       <p>{latest.title}</p>
       <p className="help">{latest.marcas.length} {latest.marcas.length === 1 ? "momento marcado" : "momentos marcados"} · {latest.segmentos.length} fragmentos de texto</p>
       {latest.meeting_id && <a className="button secondary" href={"#/resultados/" + latest.meeting_id}>Abrir resultados<ArrowUpRight size={17} aria-hidden="true" /></a>}
+      {!latest.meeting_id && ["interrumpida", "error"].includes(latest.status) &&
+        <button className="button secondary" type="button" disabled={loading} onClick={() => retry(latest.id)}>
+          Reintentar finalización
+        </button>}
+      {!latest.meeting_id && ["interrumpida", "error"].includes(latest.status) &&
+        <button className="button secondary" type="button" disabled={loading} onClick={() => discard(latest.id)}>
+          {loading ? "Descartando…" : "Descartar captura fallida"}
+        </button>}
     </section>}
   </>;
 }

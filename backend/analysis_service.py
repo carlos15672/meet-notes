@@ -247,7 +247,10 @@ def analyze_transcript(meeting, progress=lambda value: None, cancelled=None):
     tasks, proposals, rejected = classify_tasks(candidates, doubtful, meeting)
     scheduled = upcoming_meetings(meeting["texto"])
     warnings = []
-    if not re.search(r"(?<!\w)" + re.escape(name_key(meeting["userName"])) + r"(?!\w)", name_key(meeting["texto"])):
+    identified_user = any(speaker.get("confirmado") and name_key(speaker.get("nombre") or "") == name_key(meeting["userName"])
+                          and any(segment.get("hablante_id") == speaker["id"] for segment in meeting.get("segmentos", []))
+                          for speaker in meeting.get("hablantes", []))
+    if not identified_user and not re.search(r"(?<!\w)" + re.escape(name_key(meeting["userName"])) + r"(?!\w)", name_key(meeting["texto"])):
         warnings.append("El nombre indicado no aparece en la transcripción. Revisa que coincida con el nombre usado en la reunión; no se atribuyen tareas por suposición.")
     if rejected:
         warnings.append(f"Se omitieron {rejected} propuestas de pendientes sin una cita verificable y una asignación a tu nombre.")

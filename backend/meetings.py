@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 
 import database
 from analysis_service import AnalysisUnavailableError, analyze_transcript, availability
-from schemas import CrearReunion, EditarPendiente, ResolverPropuesta
+from schemas import CrearReunion, EditarPendiente, ResolverPropuesta, NombrarHablante
 from process_control import ProcessingCancelled
 
 router = APIRouter(prefix="/api/reuniones", tags=["Reuniones y pendientes"])
@@ -66,6 +66,11 @@ def analyze_meeting(meeting_id: str, background_tasks: BackgroundTasks):
 @router.patch("/{meeting_id}/pendientes/{task_id}")
 def update_task(meeting_id: str, task_id: str, data: EditarPendiente):
     return database.update_task(meeting_id, task_id, data.model_dump(exclude_none=True))
+
+
+@router.patch("/{meeting_id}/hablantes/{speaker_id}")
+def name_speaker(meeting_id: str, speaker_id: str, data: NombrarHablante):
+    return database.name_speaker(meeting_id, speaker_id, data.nombre)
 
 
 @router.post("/{meeting_id}/cancelar")

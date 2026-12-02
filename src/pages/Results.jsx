@@ -4,6 +4,7 @@ import { EmptyState, PageHeading } from "../components/UI.jsx";
 import { markedMoments } from "../lib/markedMoments.js";
 import ProposalCard from "../components/ProposalCard.jsx";
 import TaskCard from "../components/TaskCard.jsx";
+import { nameSpeaker } from "../services/api.js";
 
 const sections = [
   { id: "summary", label: "Resumen", icon: Sparkles },
@@ -19,6 +20,8 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   const [copyMessage, setCopyMessage] = useState("");
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [speakerNames, setSpeakerNames] = useState({});
+  const [savingSpeaker, setSavingSpeaker] = useState("");
   const touched = useRef(false);
   const tabs = useRef([]);
   const textRef = useRef(null);
@@ -28,6 +31,20 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   const ready = meeting?.analysis_status === "listo";
   const analyzing = meeting?.analysis_status === "procesando";
   const moments = markedMoments(meeting?.marcas, meeting?.segmentos);
+  const speakers = meeting?.hablantes || [];
+  function speakerLabel(id) {
+    if (!id) return "Voz sin identificar";
+    const speaker = speakers.find(item => item.id === id);
+    return speaker?.nombre || (id === "microfono" ? "Tu micrófono" : `Hablante ${id.split("-")[1]}`);
+  }
+  async function saveSpeaker(speaker) {
+    const nombre = (speakerNames[speaker.id] ?? speaker.nombre ?? "").trim();
+    if (!nombre) { setActionError("Escribe el nombre del hablante antes de guardar."); return; }
+    setSavingSpeaker(speaker.id); setActionError("");
+    try { await nameSpeaker(meeting.id, speaker.id, nombre); await onRefresh(); }
+    catch (error) { setActionError(error.message); }
+    finally { setSavingSpeaker(""); }
+  }
   useEffect(() => {
     if (!touched.current) setActive(ready ? 0 : 2);
     setCopyMessage("");
@@ -110,6 +127,22 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
           <div className="transcript-heading"><div><h2>Transcripción completa</h2><p className="help file-name">Duración: {timestamp(meeting.duracion_segundos)}</p></div>
             <div className="transcript-actions">
             <button type="button" className="button secondary" onClick={copyText}><Copy size={18} aria-hidden="true" />Copiar texto</button></div></div>
+          {meeting.estado_hablantes && <section className="speaker-review" aria-label="Identificación de hablantes">
+            <h3>Hablantes</h3>
+            <p className="help">Tu micrófono se identifica por su pista. Confirma un nombre remoto solo si reconoces quién habló; el audio temporal no se conserva.</p>
+            {meeting.estado_hablantes === "modelo_no_instalado" && <p className="help">Falta instalar el modelo local para distinguir voces remotas.</p>}
+            {meeting.estado_hablantes === "error" && <p className="help">No se pudieron distinguir las voces remotas en esta captura.</p>}
+            <div className="speaker-list">{speakers.map(speaker => <div className="speaker-row" key={speaker.id}>
+              <span>{speakerLabel(speaker.id)}{speaker.origen === "microfono" ? " · micrófono" : " · audio de la reunión"}</span>
+              {speaker.origen === "sistema" && <form onSubmit={event => { event.preventDefault(); saveSpeaker(speaker); }}>
+                <label className="sr-only" htmlFor={prefix + speaker.id}>Nombre de {speakerLabel(speaker.id)}</label>
+                <input id={prefix + speaker.id} value={speakerNames[speaker.id] ?? speaker.nombre ?? ""}
+                  onChange={event => setSpeakerNames(previous => ({ ...previous, [speaker.id]: event.target.value }))}
+                  placeholder="Nombre confirmado" maxLength={80} />
+                <button className="button secondary" type="submit" disabled={savingSpeaker === speaker.id}>{savingSpeaker === speaker.id ? "Guardando…" : "Guardar nombre"}</button>
+              </form>}
+            </div>)}</div>
+          </section>}
           {moments.length > 0 && <section className="marked-moments" aria-label="Momentos marcados">
             <h3>Momentos marcados</h3>
             <ol>{moments.map((moment, i) => <li key={moment.id}>
@@ -123,7 +156,7 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
           <textarea id={prefix + "-text"} className="transcript-text" ref={textRef} value={meeting.texto} readOnly rows={8} />
           <p className="help" role="status" aria-live="polite">{copyMessage}</p>
           {meeting.segmentos.length > 0 && <details ref={segmentsDetails} className="transcript-segments"><summary>Ver fragmentos con su hora</summary>
-            <ol>{meeting.segmentos.map((segment, i) => <li key={i} ref={element => { segmentItems.current[i] = element; }} tabIndex={-1}><span className="segment-time">{timestamp(segment.inicio)} - {timestamp(segment.fin)}</span><p>{segment.texto}</p></li>)}</ol>
+            <ol>{meeting.segmentos.map((segment, i) => <li key={i} ref={element => { segmentItems.current[i] = element; }} tabIndex={-1}><span className="segment-time">{timestamp(segment.inicio)} - {timestamp(segment.fin)}</span>{meeting.estado_hablantes && <strong className="segment-speaker">{speakerLabel(segment.hablante_id)}</strong>}<p>{segment.texto}</p></li>)}</ol>
           </details>}
         </div> : !ready ? <EmptyState icon={icon} title={analyzing ? "Estamos analizando tu reunión" : "El análisis todavía no está listo"}><p>{analyzing ? "El resultado aparecerá aquí cuando termine. Mientras tanto puedes consultar la transcripción." : "Usa el botón de análisis que aparece arriba para continuar."}</p></EmptyState>
         : id === "summary" ? <div className="summary-content">

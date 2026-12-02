@@ -145,6 +145,45 @@ def get_meeting(meeting_id):
             "pendientes": [task_dict(task) for task in tasks]}
 
 
+def name_speaker(meeting_id, speaker_id, name):
+    """Persist a user-confirmed remote speaker name without changing the audio evidence."""
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT transcription,user_name,analysis_status FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+        if not row:
+            raise NotFoundError("No se encontró la reunión.")
+        transcription = json.loads(row["transcription"])
+        speaker = next((item for item in transcription.get("hablantes", []) if item["id"] == speaker_id), None)
+        if not speaker or speaker["origen"] != "sistema":
+            raise NotFoundError("No se encontró ese hablante remoto.")
+        speaker["nombre"] = name
+        speaker["confirmado"] = True
+        conn.execute("UPDATE meetings SET transcription=?,updated_at=? WHERE id=?",
+                     (json.dumps(transcription, ensure_ascii=False), now(), meeting_id))
+        if row["analysis_status"] == "listo":
+            conn.execute("""DELETE FROM proposals WHERE meeting_id=? AND estado='pendiente'
+                AND motivo='Compromiso en primera persona de un hablante identificado; confirma la tarea.'""",
+                (meeting_id,))
+            _insert_speaker_proposals(conn, meeting_id, transcription, row["user_name"])
+    return get_meeting(meeting_id)
+
+
+def _insert_speaker_proposals(conn, meeting_id, transcription, user_name):
+    from speaker_commitments import proposals
+    existing = {row[0].casefold() for row in conn.execute(
+        "SELECT evidencia FROM tasks WHERE meeting_id=? UNION SELECT evidencia FROM proposals WHERE meeting_id=?",
+        (meeting_id, meeting_id))}
+    for proposal in proposals(transcription, user_name):
+        if proposal["evidencia"].casefold() in existing:
+            continue
+        conn.execute("""INSERT INTO proposals (id,meeting_id,descripcion,responsable,fecha_limite,
+            evidencia,inicio,fin,motivo,opciones) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (str(uuid4()), meeting_id, proposal["descripcion"], user_name, None,
+             proposal["evidencia"], proposal["inicio"], proposal["fin"], proposal["motivo"],
+             json.dumps([user_name], ensure_ascii=False)))
+        existing.add(proposal["evidencia"].casefold())
+
+
 def list_meetings(query="", offset=0, limit=20):
     # instr treats search input literally, including percent signs and SQL quotes.
     where = "WHERE instr(lower(m.title || ' ' || m.user_name || ' ' || m.file_name), lower(?)) > 0"
@@ -205,7 +244,7 @@ def finish_analysis(meeting_id, analysis, token=None):
     stamp = now()
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT analysis_status,analysis_token FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+        row = conn.execute("SELECT analysis_status,analysis_token,transcription,user_name FROM meetings WHERE id=?", (meeting_id,)).fetchone()
         if not row:
             raise NotFoundError("No se encontró la reunión.")
         if token is not None and (row["analysis_status"] != "procesando" or row["analysis_token"] != token):
@@ -222,6 +261,7 @@ def finish_analysis(meeting_id, analysis, token=None):
                             VALUES (?,?,?,?,?,?,?,?,?,?)""", (str(uuid4()), meeting_id, proposal["descripcion"], proposal.get("responsable"),
                 proposal.get("fecha_limite"), proposal["evidencia"], proposal.get("inicio"), proposal.get("fin"),
                 proposal["motivo"], json.dumps(proposal.get("opciones", []), ensure_ascii=False)))
+        _insert_speaker_proposals(conn, meeting_id, json.loads(row["transcription"]), row["user_name"])
         stored = {key: value for key, value in analysis.items() if key not in ("pendientes", "por_confirmar")}
         conn.execute("""UPDATE meetings SET analysis=?,analysis_status='listo',analysis_error='',
                         progress=100,updated_at=? WHERE id=?""",

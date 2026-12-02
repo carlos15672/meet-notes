@@ -422,3 +422,10 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
   .nav-link[aria-current="page"],
   .tabs button[aria-selected="true"] { border: 2px solid Highlight; }
 }
+.speaker-review { border: 1px solid #d9e6f0; border-radius: 14px; padding: 16px; margin: 18px 0; }
+.speaker-review h3 { margin: 0 0 6px; }
+.speaker-list { display: grid; gap: 10px; margin-top: 14px; }
+.speaker-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.speaker-row form { display: flex; gap: 8px; flex-wrap: wrap; }
+.speaker-row input { min-width: 170px; padding: 8px 10px; border: 1px solid #b7cbdc; border-radius: 8px; }
+.segment-speaker { margin-left: 10px; color: #27648f; font-size: .9em; }

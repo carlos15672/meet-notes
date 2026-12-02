@@ -1,8 +1,8 @@
-# meet-notes — Etapas 4 y 5
+# meet-notes — Captura e identificación de hablantes
 
 Aplicación local para transcribir reuniones, generar resúmenes, encontrar tareas personales y guardar notas.
 
-## Captura en vivo (fases 1 a 5)
+## Captura en vivo (fases 1 a 6)
 
 En Windows se pueden capturar simultáneamente el sonido que sale por la computadora
 (WASAPI loopback) y el micrófono. Funciona con reuniones de Zoom, Meet, Teams u otra
@@ -49,18 +49,42 @@ Los mismos controles están disponibles en `http://127.0.0.1:8000/docs`:
    siguen grabando.
 4. Usa `POST /api/en-vivo/sesiones/{id}/pausar`, `/reanudar` o `/marcar`.
 5. Usa `POST /api/en-vivo/sesiones/{id}/finalizar`. Consulta el estado hasta que
-   sea `lista`; la reunión aparece en Historial y `meeting_id` permite consultarla por API. Se transcribe la mezcla
-   completa y después se ejecuta el análisis existente con Qwen.
+   sea `lista`; la reunión aparece en Historial y `meeting_id` permite consultarla por API. La vista previa
+   transcribe la mezcla; al terminar se transcriben las dos pistas por separado y después se ejecuta el análisis con Qwen.
 
 Se guardan pistas PCM a 16 kHz en `backend/data/capturas-en-vivo/{id}` mientras
 la reunión está en curso. Si el servidor se reinicia, consulta
 `GET /api/en-vivo/sesiones` para encontrar la sesión `interrumpida` y finalízala
 con la misma ruta. Tras guardar la transcripción final se borra el audio temporal.
 El límite de captura es de 45 minutos. Las marcas se guardan con su segundo de
-la reunión. Los nombres de los hablantes remotos todavía no se identifican;
-la separación por fuente conserva el micrófono y el audio del sistema para
-desarrollarla después. Inicia la captura únicamente durante una reunión en la
-que esté permitido grabar.
+la reunión. Inicia la captura únicamente durante una reunión en la que esté
+permitido grabar.
+
+### Identificación de hablantes
+
+La transcripción final procesa por separado la pista del micrófono y la pista
+de audio del sistema. Las frases del micrófono se identifican con el nombre
+escrito al iniciar. Para el audio del sistema, un modelo local de segmentación
+detecta turnos de voz y otro calcula rasgos de cada voz; la similitud entre
+esos rasgos agrupa los turnos como **Hablante 1**, **Hablante 2**, etc.
+En **Resultados → Transcripción → Ver fragmentos con su hora** se ven las etiquetas.
+En la sección **Hablantes** puedes confirmar el nombre de cada voz remota;
+se guarda en esa reunión. Si una frase tiene varias voces o el modelo no la
+separa con suficiente claridad, aparece como **Voz sin identificar**.
+
+Los nombres de las voces remotas no vienen de Zoom, Meet ni Teams: debes
+confirmarlos. Al confirmar una voz como la persona indicada para sus tareas,
+una frase explícita como «yo voy a revisar los bocetos» aparece en **Por
+confirmar** con la cita y la hora; sólo se vuelve pendiente al confirmarla.
+La asignación automática puede fallar con voces parecidas, música, ruido o
+personas que hablan a la vez. Revisa las etiquetas y las citas antes de usarlas.
+
+Los modelos ONNX se instalan con **Instalar-IA.cmd** o, desde PowerShell, con
+`.\.venv-backend\Scripts\python.exe scripts\setup_speakers.py`.
+Se guardan en `backend/modelos/diarizacion` y
+el audio se procesa localmente. Requiere `onnxruntime` de
+`backend/requirements.txt`. Una reunión grabada antes de instalar los modelos
+no se puede etiquetar después porque el audio temporal se borra al finalizar.
 
 Para verificar el flujo completo sin modificar tus reuniones, ejecuta
 `.\.venv-backend\Scripts\python.exe -u scripts\verify_live_pipeline.py`.
@@ -190,7 +214,7 @@ No se exige arrastrar archivos ni usar combinaciones de dos manos para las accio
 - Las pruebas del guardado, las rutas y la compilación pasaron; la nueva interfaz todavía requiere una comprobación visual completa en navegador.
 - Un modelo pequeño puede omitir tareas o interpretar mal una conversación; las citas permiten revisar los pendientes contra la transcripción.
 - Se admiten archivos de hasta 100 MB y audios de hasta 45 minutos. En CPU, las grabaciones largas pueden tardar varios minutos.
-- Esta entrega está orientada a un usuario en su propia computadora; no incorpora cuentas, diarización de hablantes ni publicación en internet.
+- Esta entrega está orientada a un usuario en su propia computadora; no incorpora cuentas ni publicación en internet.
 - La conformidad WCAG y las pruebas de usabilidad con personas todavía no están certificadas.
 
 

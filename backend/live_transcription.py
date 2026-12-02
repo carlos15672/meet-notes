@@ -5,8 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from live_audio import SAMPLE_RATE, mixed_samples, sample_count
+from live_audio import SAMPLE_RATE, mixed_samples, read_track, sample_count
 from whisper_service import TranscriptionBusyError, transcribe_samples, transcribir_audio
+from speaker_diarization import diarize_system, label_segments
 
 WINDOW = 12 * SAMPLE_RATE
 TAIL = int(1.5 * SAMPLE_RATE)
@@ -57,11 +58,45 @@ class LiveTranscriber:
             self.on_segments(list(self._segments))
 
 
-def final_transcription(directory):
+def final_transcription(directory, user_name=None):
     directory = Path(directory)
     total = max(sample_count(directory, "sistema"), sample_count(directory, "microfono"))
     if not total:
         raise ValueError("No se capturó audio. Comprueba los dispositivos y vuelve a intentarlo.")
+    if user_name is not None:
+        # Transcribing each source separately keeps an overlapping remote voice
+        # from being mistaken for the person at this microphone.
+        tracks = {}
+        language, model = "es", ""
+        for track in ("microfono", "sistema"):
+            samples = read_track(directory, track, 0, total)
+            if np.sqrt(np.mean(samples ** 2)) < .002:
+                tracks[track] = []
+                continue
+            segments, language, model = transcribe_samples(samples)
+            tracks[track] = segments
+        segments = [{**item, "hablante_id": "microfono"} for item in tracks["microfono"]]
+        system = tracks["sistema"]
+        status = "sin_audio_remoto"
+        if system:
+            try:
+                turns, status = diarize_system(read_track(directory, "sistema", 0, total))
+                label_segments(system, turns)
+            except Exception:
+                import logging
+                logging.getLogger("uvicorn.error").exception("No se pudo identificar a los hablantes remotos.")
+                status = "error"
+        segments.extend(system)
+        segments.sort(key=lambda item: (item["inicio"], item["fin"]))
+        if not segments:
+            raise ValueError("No se reconoció voz. Comprueba los dispositivos y vuelve a intentarlo.")
+        speaker_ids = sorted({item["hablante_id"] for item in system if item.get("hablante_id")})
+        return {"texto": " ".join(item["texto"] for item in segments), "idioma": language,
+                "duracion_segundos": round(total / SAMPLE_RATE, 2), "segmentos": segments,
+                "modelo": model, "estado_hablantes": status,
+                "hablantes": ([{"id": "microfono", "nombre": user_name, "origen": "microfono", "confirmado": True}]
+                    if tracks["microfono"] else []) +
+                    [{"id": speaker, "nombre": None, "origen": "sistema", "confirmado": False} for speaker in speaker_ids]}
     path = directory / "mezcla.wav"
     with wave.open(str(path), "wb") as output:
         output.setnchannels(1)
