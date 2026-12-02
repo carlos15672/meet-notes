@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Copy, FileText, ListTodo, RefreshCw, Sparkles } from "lucide-react";
+import { Bookmark, Copy, FileText, ListTodo, RefreshCw, Sparkles } from "lucide-react";
 import { EmptyState, PageHeading } from "../components/UI.jsx";
+import { markedMoments } from "../lib/markedMoments.js";
 import ProposalCard from "../components/ProposalCard.jsx";
 import TaskCard from "../components/TaskCard.jsx";
 
@@ -21,14 +22,25 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   const touched = useRef(false);
   const tabs = useRef([]);
   const textRef = useRef(null);
+  const segmentsDetails = useRef(null);
+  const segmentItems = useRef([]);
   const prefix = useId();
   const ready = meeting?.analysis_status === "listo";
   const analyzing = meeting?.analysis_status === "procesando";
+  const moments = markedMoments(meeting?.marcas, meeting?.segmentos);
   useEffect(() => {
     if (!touched.current) setActive(ready ? 0 : 2);
     setCopyMessage("");
   }, [meeting?.id, ready]);
   function choose(index) { touched.current = true; setActive(index); }
+  function jumpToSegment(index) {
+    if (index < 0) return;
+    segmentsDetails.current.open = true;
+    requestAnimationFrame(() => {
+      segmentItems.current[index]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      segmentItems.current[index]?.focus({ preventScroll: true });
+    });
+  }
   function handleKey(event, index) {
     let next;
     if (event.key === "ArrowRight") next = (index + 1) % sections.length;
@@ -69,6 +81,10 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
       <span className="help file-name">{meeting.fileName}</span>
       <a className="text-link" href="#/historial">Ver historial</a>
     </div>
+    {moments.length > 0 && <div className="marks-notice"><Bookmark size={18} aria-hidden="true" />
+      <span>{moments.length} {moments.length === 1 ? "momento marcado" : "momentos marcados"} durante la captura.</span>
+      <button type="button" className="text-link" onClick={() => { choose(2); tabs.current[2]?.focus(); }}>Ver en la transcripción</button>
+    </div>}
     {(loadError || actionError) && <div className="error-message" role="alert"><p>{loadError || actionError}</p><button className="button secondary" disabled={retrying} onClick={() => action(onRefresh)}>Actualizar resultados</button></div>}
     {analyzing && <div className="analysis-progress" role="status">
       <Sparkles size={20} aria-hidden="true" /><div><p>Analizando la conversación…</p>
@@ -94,11 +110,20 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
           <div className="transcript-heading"><div><h2>Transcripción completa</h2><p className="help file-name">Duración: {timestamp(meeting.duracion_segundos)}</p></div>
             <div className="transcript-actions">
             <button type="button" className="button secondary" onClick={copyText}><Copy size={18} aria-hidden="true" />Copiar texto</button></div></div>
+          {moments.length > 0 && <section className="marked-moments" aria-label="Momentos marcados">
+            <h3>Momentos marcados</h3>
+            <ol>{moments.map((moment, i) => <li key={moment.id}>
+              <span className="mark-time"><Bookmark size={16} aria-hidden="true" />{timestamp(moment.second)}</span>
+              <span>{moment.segmentIndex >= 0 ? meeting.segmentos[moment.segmentIndex].texto : "Sin voz transcrita cerca de esta marca."}</span>
+              {moment.segmentIndex >= 0 && <button type="button" className="text-link" onClick={() => jumpToSegment(moment.segmentIndex)}
+                aria-label={`Ver fragmento del momento ${i + 1}, minuto ${timestamp(moment.second)}`}>Ver fragmento</button>}
+            </li>)}</ol>
+          </section>}
           <label htmlFor={prefix + "-text"} className="sr-only">Texto completo de la transcripción</label>
           <textarea id={prefix + "-text"} className="transcript-text" ref={textRef} value={meeting.texto} readOnly rows={8} />
           <p className="help" role="status" aria-live="polite">{copyMessage}</p>
-          {meeting.segmentos.length > 0 && <details className="transcript-segments"><summary>Ver fragmentos con su hora</summary>
-            <ol>{meeting.segmentos.map((segment, i) => <li key={i}><span className="segment-time">{timestamp(segment.inicio)} - {timestamp(segment.fin)}</span><p>{segment.texto}</p></li>)}</ol>
+          {meeting.segmentos.length > 0 && <details ref={segmentsDetails} className="transcript-segments"><summary>Ver fragmentos con su hora</summary>
+            <ol>{meeting.segmentos.map((segment, i) => <li key={i} ref={element => { segmentItems.current[i] = element; }} tabIndex={-1}><span className="segment-time">{timestamp(segment.inicio)} - {timestamp(segment.fin)}</span><p>{segment.texto}</p></li>)}</ol>
           </details>}
         </div> : !ready ? <EmptyState icon={icon} title={analyzing ? "Estamos analizando tu reunión" : "El análisis todavía no está listo"}><p>{analyzing ? "El resultado aparecerá aquí cuando termine. Mientras tanto puedes consultar la transcripción." : "Usa el botón de análisis que aparece arriba para continuar."}</p></EmptyState>
         : id === "summary" ? <div className="summary-content">

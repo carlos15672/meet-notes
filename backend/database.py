@@ -120,6 +120,9 @@ def get_meeting(meeting_id):
             raise NotFoundError("No se encontró la reunión.")
         tasks = conn.execute("SELECT * FROM tasks WHERE meeting_id=? ORDER BY rowid", (meeting_id,)).fetchall()
         proposals = conn.execute("SELECT * FROM proposals WHERE meeting_id=? AND estado='pendiente' ORDER BY rowid", (meeting_id,)).fetchall()
+        marks = conn.execute("""SELECT lm.id,lm.second,lm.created_at FROM live_marks lm
+            JOIN live_sessions ls ON ls.id=lm.session_id WHERE ls.meeting_id=?
+            ORDER BY lm.second,lm.created_at""", (meeting_id,)).fetchall()
     analysis = json.loads(row["analysis"]) if row["analysis"] else {}
     general = analysis.get("resumen_general", "")
     if not general and analysis:
@@ -138,6 +141,7 @@ def get_meeting(meeting_id):
             "analysis_model": analysis.get("modelo"), "advertencias": analysis.get("advertencias", []),
             "resumen_general": general, "proximas_reuniones": analysis.get("proximas_reuniones", []),
             "por_confirmar": [{**dict(p), "opciones": json.loads(p["opciones"])} for p in proposals],
+            "marcas": [dict(mark) for mark in marks],
             "pendientes": [task_dict(task) for task in tasks]}
 
 
@@ -170,6 +174,7 @@ def delete_meeting(meeting_id):
         # Retain an anonymous terminal job token so an outstanding poll can finish.
         conn.execute("""UPDATE jobs SET meeting_id=NULL,title='',user_name='',file_name='',input_path='',updated_at=?
                         WHERE meeting_id=?""", (now(), meeting_id))
+        conn.execute("DELETE FROM live_sessions WHERE meeting_id=?", (meeting_id,))
         conn.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
     return {"id": meeting_id, "eliminada": True}
 

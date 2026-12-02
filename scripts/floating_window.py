@@ -4,10 +4,10 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile, QPoint, QSettings, QThread, QTimer, Qt, Signal
+from PySide6.QtCore import QLockFile, QPoint, QSize, QSettings, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGraphicsDropShadowEffect,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSizePolicy, QStackedWidget,
     QVBoxLayout, QWidget)
 
 import floating_api as api
@@ -38,7 +38,7 @@ class ApiWorker(QThread):
 class MicBadge(QWidget):
     def __init__(self):
         super().__init__()
-        self.setFixedSize(48, 48)
+        self.setFixedSize(34, 34)
         self.setAccessibleName("Captura de audio")
 
     def paintEvent(self, _event):
@@ -46,15 +46,27 @@ class MicBadge(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(QColor("#3975A4"))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(0, 0, 48, 48, 14, 14)
+        painter.drawRoundedRect(0, 0, 34, 34, 10, 10)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        pen = QPen(QColor("white"), 2.3)
+        pen = QPen(QColor("white"), 1.8)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
-        painter.drawRoundedRect(20, 11, 8, 18, 4, 4)
-        painter.drawArc(15, 17, 18, 18, 180 * 16, 180 * 16)
-        painter.drawLine(24, 34, 24, 39)
-        painter.drawLine(19, 39, 29, 39)
+        painter.drawRoundedRect(14, 7, 6, 13, 3, 3)
+        painter.drawArc(10, 11, 14, 14, 180 * 16, 180 * 16)
+        painter.drawLine(17, 25, 17, 29)
+        painter.drawLine(13, 29, 21, 29)
+
+
+class CompactStack(QStackedWidget):
+    def sizeHint(self):
+        return self.currentWidget().sizeHint() if self.currentWidget() else super().sizeHint()
+
+    def minimumSizeHint(self):
+        return QSize(0, 0)
+
+    def setCurrentIndex(self, index):
+        super().setCurrentIndex(index)
+        self.updateGeometry()
 
 
 class FloatingWindow(QWidget):
@@ -69,6 +81,8 @@ class FloatingWindow(QWidget):
         self.last_action = None
         self.workers = set()
         self.drag_offset = None
+        self._desired_height = None
+        self._resize_queued = False
         self.settings = QSettings("meet-notes", "floating-window")
         self.setWindowTitle("meet-notes · Captura en vivo")
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint |
@@ -93,38 +107,38 @@ class FloatingWindow(QWidget):
     def _build(self):
         self.setStyleSheet("""
             QWidget { font-family: 'Segoe UI'; color: #173653; }
-            QFrame#shell { background: #E9F1F8; border: 1px solid #B7CBDC; border-radius: 23px; }
-            QFrame#header { background: #E9F1F8; border-top-left-radius: 22px; border-top-right-radius: 22px; }
-            QFrame#body { background: #D9E8F5; border-bottom-left-radius: 22px; border-bottom-right-radius: 22px; }
-            QLabel#brand { color: #2E6E9E; font-size: 18px; font-weight: 700; }
-            QLabel#sub { color: #526D87; font-size: 11px; }
-            QLabel#hint { color: #49677F; font-size: 12px; }
-            QLabel#preview { color: #173653; font-size: 12px; font-weight: 600; }
-            QLabel#notice { color: #A33F32; font-size: 11px; }
-            QFrame#rec { background: #F8E4DC; border-radius: 20px; }
-            QLabel#recText { color: #9F3E2D; font-size: 14px; font-weight: 700; }
-            QPushButton { min-height: 43px; border-radius: 13px; padding: 3px 11px;
-                font-size: 12px; font-weight: 600; background: white; border: 1px solid #BCD2E4; }
+            QFrame#shell { background: #E9F1F8; border: 1px solid #B7CBDC; border-radius: 17px; }
+            QFrame#header { background: #E9F1F8; border-top-left-radius: 16px; border-top-right-radius: 16px; }
+            QFrame#body { background: #D9E8F5; border-bottom-left-radius: 16px; border-bottom-right-radius: 16px; }
+            QLabel#brand { color: #2E6E9E; font-size: 14px; font-weight: 700; }
+            QLabel#sub { color: #526D87; font-size: 10px; }
+            QLabel#hint { color: #49677F; font-size: 11px; }
+            QLabel#preview { color: #173653; font-size: 11px; font-weight: 600; }
+            QLabel#notice { color: #A33F32; font-size: 10px; }
+            QFrame#rec { background: #F8E4DC; border-radius: 15px; }
+            QLabel#recText { color: #9F3E2D; font-size: 11px; font-weight: 700; }
+            QPushButton { min-height: 34px; border-radius: 9px; padding: 2px 7px;
+                font-size: 10px; font-weight: 600; background: white; border: 1px solid #BCD2E4; }
             QPushButton:hover { background: #F6FAFD; border-color: #77A9CE; }
             QPushButton:disabled { color: #8A9DAF; background: #EDF2F6; }
             QPushButton#primary { background: #3975A4; border: 1px solid #3975A4; color: white; }
             QPushButton#primary:hover { background: #2F668F; }
-            QPushButton#close { min-height: 25px; max-width: 25px; border: none;
-                background: transparent; font-size: 19px; color: #698399; padding: 0; }
+            QPushButton#close { min-height: 22px; max-width: 22px; border: none;
+                background: transparent; font-size: 16px; color: #698399; padding: 0; }
             QPushButton#close:hover { background: #DCE8F1; }
             QLineEdit, QComboBox { background: white; border: 1px solid #B9CFDF;
-                border-radius: 9px; padding: 7px 9px; min-height: 24px; font-size: 11px; }
+                border-radius: 8px; padding: 5px 7px; min-height: 22px; font-size: 10px; }
             QLineEdit:focus, QComboBox:focus { border-color: #3975A4; }
-            QLabel#field { color: #335775; font-size: 11px; font-weight: 600; }
+            QLabel#field { color: #335775; font-size: 10px; font-weight: 600; }
         """)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(13, 13, 13, 16)
+        outer.setContentsMargins(8, 8, 8, 10)
         outer.setSpacing(0)
         self.shell = QFrame()
         self.shell.setObjectName("shell")
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(22)
-        shadow.setOffset(0, 5)
+        shadow.setBlurRadius(14)
+        shadow.setOffset(0, 3)
         shadow.setColor(QColor(20, 45, 68, 65))
         self.shell.setGraphicsEffect(shadow)
         outer.addWidget(self.shell)
@@ -134,10 +148,10 @@ class FloatingWindow(QWidget):
 
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(93)
+        header.setFixedHeight(64)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(22, 17, 19, 14)
-        header_layout.setSpacing(12)
+        header_layout.setContentsMargins(12, 8, 10, 8)
+        header_layout.setSpacing(8)
         header_layout.addWidget(MicBadge())
         titles = QVBoxLayout()
         titles.setSpacing(2)
@@ -152,10 +166,10 @@ class FloatingWindow(QWidget):
         self.rec = QFrame()
         self.rec.setObjectName("rec")
         rec_layout = QHBoxLayout(self.rec)
-        rec_layout.setContentsMargins(12, 6, 12, 6)
-        rec_layout.setSpacing(7)
+        rec_layout.setContentsMargins(8, 4, 8, 4)
+        rec_layout.setSpacing(4)
         dot = QLabel("●")
-        dot.setStyleSheet("color:#BC4932; font-size:12px;")
+        dot.setStyleSheet("color:#BC4932; font-size:10px;")
         self.rec_text = QLabel("REC 00:00")
         self.rec_text.setObjectName("recText")
         rec_layout.addWidget(dot)
@@ -172,26 +186,29 @@ class FloatingWindow(QWidget):
         body = QFrame()
         body.setObjectName("body")
         body_layout = QVBoxLayout(body)
-        body_layout.setContentsMargins(22, 16, 22, 19)
-        body_layout.setSpacing(8)
+        body_layout.setContentsMargins(12, 9, 12, 11)
+        body_layout.setSpacing(5)
+        self.body_layout = body_layout
         self.notice = QLabel("")
         self.notice.setObjectName("notice")
         self.notice.setWordWrap(True)
         self.notice.hide()
         body_layout.addWidget(self.notice)
-        self.pages = QStackedWidget()
+        self.pages = CompactStack()
+        self.pages.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        self.pages.setMinimumHeight(0)
         body_layout.addWidget(self.pages)
         self._build_setup()
         self._build_recording()
         self._build_finished()
         shell_layout.addWidget(body)
-        self.setFixedWidth(510)
+        self.setFixedWidth(390)
 
     def _build_setup(self):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(4)
         prompt = QLabel("Prepara tu reunión")
         prompt.setObjectName("preview")
         layout.addWidget(prompt)
@@ -235,17 +252,18 @@ class FloatingWindow(QWidget):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(11)
+        layout.setSpacing(5)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.state_line = QLabel("● Escuchando audio del sistema y micrófono")
         self.state_line.setObjectName("hint")
         layout.addWidget(self.state_line)
         self.preview_line = QLabel("Pulsa Marcar momento para guardar un instante importante.")
         self.preview_line.setObjectName("preview")
         self.preview_line.setWordWrap(True)
-        self.preview_line.setMinimumHeight(30)
+        self.preview_line.setMinimumHeight(24)
         layout.addWidget(self.preview_line)
         buttons = QHBoxLayout()
-        buttons.setSpacing(9)
+        buttons.setSpacing(5)
         self.pause_button = QPushButton("Pausar")
         self.pause_button.clicked.connect(self._pause_or_resume)
         self.mark_button = QPushButton("Marcar momento")
@@ -262,7 +280,8 @@ class FloatingWindow(QWidget):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(5)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.finish_heading = QLabel("Procesando la reunión…")
         self.finish_heading.setObjectName("preview")
         layout.addWidget(self.finish_heading)
@@ -296,6 +315,7 @@ class FloatingWindow(QWidget):
         self.notice.setStyleSheet("")
         self.notice.setText(message)
         self.notice.show()
+        self._fit_page()
         if self.close_after_finish:
             self.close_after_finish = False
         self.last_action = None
@@ -304,6 +324,23 @@ class FloatingWindow(QWidget):
         self.notice.hide()
         self.notice.setText("")
         self.notice.setStyleSheet("")
+        self._fit_page()
+
+    def _fit_page(self):
+        page = self.pages.currentWidget()
+        page.layout().activate()
+        # Marco exterior (18), encabezado (64), márgenes del cuerpo (20) y bordes (2).
+        height = 104 + page.sizeHint().height()
+        if self.notice.isVisible():
+            height += self.notice.sizeHint().height() + self.body_layout.spacing()
+        self._desired_height = height
+        self.setFixedHeight(height)
+        self.resize(self.width(), height)
+
+    def _enforce_height(self):
+        self._resize_queued = False
+        if self._desired_height is not None and self.height() != self._desired_height:
+            self.setGeometry(self.x(), self.y(), self.width(), self._desired_height)
 
     def _devices_ready(self, response):
         for combo, kind, selected in ((self.system_combo, "sistema", response["sistema_predeterminado"]),
@@ -366,6 +403,7 @@ class FloatingWindow(QWidget):
             self.notice.setText("Momento guardado en la reunión.")
             self.notice.setStyleSheet("color:#26704C;")
             self.notice.show()
+            self._fit_page()
         if self.close_after_finish and state["status"] in ("finalizando", "analizando", "lista"):
             self.close_after_finish = False
             self.close()
@@ -387,7 +425,6 @@ class FloatingWindow(QWidget):
         self.rec.setVisible(status in ("capturando", "pausada"))
         if status in ("capturando", "pausada"):
             self.pages.setCurrentIndex(1)
-            self.setFixedHeight(300)
             self.subtitle.setText("Pausada · audio guardado" if status == "pausada" else "Escuchando · procesado en tu equipo")
             self.state_line.setText("◌ Captura pausada" if status == "pausada" else "● Audio del sistema y micrófono activos")
             self.pause_button.setText("Reanudar" if status == "pausada" else "Pausar")
@@ -398,18 +435,21 @@ class FloatingWindow(QWidget):
                 "Pulsa Marcar momento para guardar un instante importante.")
         else:
             self.pages.setCurrentIndex(2)
-            self.setFixedHeight(245)
             self.subtitle.setText("Transcripción y resumen local")
             labels = {"finalizando": "Transcribiendo la reunión…", "analizando": "Preparando resumen y tareas…",
                       "lista": "Resumen listo", "interrumpida": "Captura interrumpida", "error": "No se pudo finalizar"}
-            self.finish_heading.setText(labels.get(status, "Procesando la reunión…"))
+            self.finish_heading.setText("Transcripción guardada" if status == "lista" and state.get("error")
+                else labels.get(status, "Procesando la reunión…"))
             self.finish_detail.setText(state.get("error") or
                 ("Abre los resultados para revisar la transcripción y las tareas." if status == "lista"
                  else "La grabación se conserva mientras termina el procesamiento."))
+            self.finish_detail.setVisible(status != "lista" or bool(state.get("error")))
             self.results_button.setText("Reintentar finalización" if status in ("interrumpida", "error") else "Abrir resultados")
+            self.results_button.setVisible(status in ("lista", "interrumpida", "error"))
             self.results_button.setEnabled(status in ("lista", "interrumpida", "error") and
                 (status != "lista" or bool(state.get("meeting_id"))))
-            self.new_button.setEnabled(status == "lista")
+            self.new_button.setVisible(status == "lista")
+        self._fit_page()
 
     def _show_setup(self):
         self.session_id = None
@@ -417,9 +457,9 @@ class FloatingWindow(QWidget):
         self.pages.setCurrentIndex(0)
         self.rec.hide()
         self.subtitle.setText("Captura local de reuniones")
-        self.setFixedHeight(455)
         self._clear_notice()
         self._buttons_enabled(True)
+        self._fit_page()
 
     def _results_or_retry(self):
         if self.current and self.current["status"] in ("interrumpida", "error"):
@@ -433,9 +473,16 @@ class FloatingWindow(QWidget):
             webbrowser.open(f"http://127.0.0.1:5173/#/resultados/{meeting_id}")
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < 100:
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < 64:
             self.drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         super().mousePressEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if (self._desired_height is not None and event.size().height() != self._desired_height
+                and self.isVisible() and not self._resize_queued):
+            self._resize_queued = True
+            QTimer.singleShot(0, self._enforce_height)
 
     def mouseMoveEvent(self, event):
         if self.drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
@@ -472,6 +519,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--preview", metavar="PNG", help="Guardar una vista de prueba sin conectarse a la API")
     parser.add_argument("--preview-setup", action="store_true", help="Mostrar la configuración en la vista de prueba")
+    parser.add_argument("--preview-finished", action="store_true", help="Mostrar el resultado en la vista de prueba")
+    parser.add_argument("--preview-transition", action="store_true", help="Probar el cambio de configuración a pausa")
+    parser.add_argument("--preview-transition-finished", action="store_true", help="Probar el cambio de pausa a resultado")
     args = parser.parse_args()
     app = QApplication(sys.argv)
     app.setApplicationName("meet-notes")
@@ -484,15 +534,30 @@ def main():
         if not lock.tryLock(100):
             return 0
     window = FloatingWindow(preview=bool(args.preview))
-    if args.preview_setup:
+    if args.preview_setup or args.preview_transition or args.preview_transition_finished:
         window._show_setup()
+    elif args.preview_finished:
+        window._apply({"id": "vista-previa", "status": "lista", "duration": 1421,
+            "segmentos": [], "marcas": [], "meeting_id": "vista-previa", "error": ""})
     window.show()
     if args.preview:
+        if args.preview_transition or args.preview_transition_finished:
+            QTimer.singleShot(150, lambda: window._apply({"id": "vista-previa", "status": "pausada",
+                "duration": 3, "segmentos": [], "marcas": [], "meeting_id": None, "error": ""}))
+        if args.preview_transition_finished:
+            QTimer.singleShot(350, lambda: window._apply({"id": "vista-previa", "status": "lista",
+                "duration": 3, "segmentos": [], "marcas": [], "meeting_id": "vista-previa", "error": ""}))
         def capture_preview():
+            print("Ventana:", window.width(), window.height(), "página:", window.pages.height(),
+                  "contenido:", window.pages.currentWidget().sizeHint().height(),
+                  "mínimo:", window.minimumHeight(), "máximo:", window.maximumHeight(),
+                  "mín. sugerido:", window.minimumSizeHint().height(),
+                  "pila mín.:", window.pages.minimumSizeHint().height(),
+                  "marco mín.:", window.shell.minimumSizeHint().height())
             window.grab().save(args.preview)
             window.close()
-            app.quit()
-        QTimer.singleShot(250, capture_preview)
+        QTimer.singleShot(700 if args.preview_transition_finished else 500 if args.preview_transition else 250,
+                          capture_preview)
     try:
         return app.exec()
     finally:

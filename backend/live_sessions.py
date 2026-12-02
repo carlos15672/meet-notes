@@ -184,7 +184,8 @@ class SessionManager:
                 from meetings import run_analysis
                 run_analysis(meeting["id"])
             updated = database.get_meeting(meeting["id"])
-            update_session(session_id, status="lista", error=updated["analysis_error"])
+            update_session(session_id, status="lista", error=updated["analysis_error"] or
+                ("El análisis no terminó. Abre los resultados para reintentarlo." if updated["analysis_status"] != "listo" else ""))
         except Exception as exc:
             logger.exception("No se pudo finalizar una captura en vivo.")
             update_session(session_id, status="error", error=str(exc))

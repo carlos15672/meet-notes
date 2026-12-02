@@ -32,6 +32,8 @@ def main():
                 conn.execute("""INSERT INTO live_sessions (id,title,user_name,status,created_at,updated_at)
                     VALUES (?,?,?,?,?,?)""", (session_id, "Verificación en vivo", "Carlos", "interrumpida",
                     database.now(), database.now()))
+                conn.execute("INSERT INTO live_marks (id,session_id,second,created_at) VALUES (?,?,?,?)",
+                    (str(uuid4()), session_id, 3.0, database.now()))
             live_sessions.manager.finish(session_id)
             deadline = time.monotonic() + 240
             while time.monotonic() < deadline:
@@ -46,6 +48,8 @@ def main():
             meeting = database.get_meeting(state["meeting_id"])
             if meeting["analysis_status"] != "listo":
                 raise RuntimeError(meeting["analysis_error"])
+            if len(meeting["marcas"]) != 1 or meeting["marcas"][0]["second"] != 3.0:
+                raise RuntimeError("La marca no quedó vinculada con los resultados.")
             if audio_dir.exists():
                 raise RuntimeError("El audio temporal no se eliminó.")
             print("CAPTURA EN VIVO LISTA:", len(meeting["segmentos"]), "segmentos;",

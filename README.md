@@ -2,7 +2,7 @@
 
 Aplicación local para transcribir reuniones, generar resúmenes, encontrar tareas personales y guardar notas.
 
-## Captura en vivo (fases 1 a 4)
+## Captura en vivo (fases 1 a 5)
 
 En Windows se pueden capturar simultáneamente el sonido que sale por la computadora
 (WASAPI loopback) y el micrófono. Funciona con reuniones de Zoom, Meet, Teams u otra
@@ -17,9 +17,19 @@ iniciados antes de abrirla.
    agrega un título si quieres y elige la salida de audio y el micrófono.
 3. Pulsa **Iniciar escucha**. La ventana muestra la duración, el último fragmento
    transcrito y los controles **Pausar**, **Marcar momento** y **Terminar y resumir**.
-4. Al terminar, espera a que indique **Resumen listo** y pulsa **Abrir resultados**.
-   También encontrarás la reunión en Historial. Si cierras la ventana durante una
-   captura, te pedirá terminarla primero.
+4. Pulsa **Terminar y resumir**. En cuanto se guarde la transcripción, la página
+   **En vivo** pasará automáticamente a **Resultados** mientras termina el análisis.
+   La ventana también conserva el botón **Abrir resultados** y la reunión aparece
+   en Historial. Si cierras la ventana durante una captura, te pedirá terminarla primero.
+
+La ventana ajusta su altura al contenido de cada etapa para ocupar menos espacio;
+puedes moverla arrastrando su encabezado.
+
+Las marcas aparecen en **Resultados → Transcripción** con su minuto y el fragmento
+de texto cercano. Pulsa **Ver fragmento** para ir a ese punto de la transcripción.
+Si no hubo voz transcrita cerca de una marca, se muestra sin atribuirle una frase.
+El audio temporal se elimina al guardar la transcripción final; las marcas permiten
+ubicar texto, pero no reproducir el audio después.
 
 La ventana usa PySide6 y se comunica con la API local. Para abrirla desde la consola
 con el backend iniciado, ejecuta:

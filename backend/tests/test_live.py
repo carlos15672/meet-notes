@@ -86,7 +86,36 @@ class LiveSessionTests(unittest.TestCase):
         self.assertEqual(meeting["userName"], "Juan")
         self.assertEqual(meeting["texto"], TRANSCRIPTION["texto"])
         self.assertEqual(ready["marcas"][0]["second"], 1)
+        self.assertEqual(meeting["marcas"][0]["second"], 1)
+        self.assertEqual(meeting["marcas"][0]["id"], ready["marcas"][0]["id"])
         self.assertFalse(live_sessions.workspace(sid).exists())
+
+    def test_deleting_live_meeting_removes_its_marks_and_session(self):
+        with patch("live_sessions.AudioCapture", FakeCapture), patch("live_sessions.LiveTranscriber", FakeTranscriber), \
+             patch("live_sessions.final_transcription", return_value=TRANSCRIPTION), \
+             patch("database.claim_analysis", return_value=False):
+            sid = self.manager.start(StartSession(userName="Juan"))["id"]
+            self.manager.mark(sid)
+            self.manager.finish(sid)
+            ready = self.wait_for(sid, "lista")
+        status, result = self.request("GET", "/api/reuniones/" + ready["meeting_id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["marcas"]), 1)
+        self.assertEqual(self.request("DELETE", "/api/reuniones/" + ready["meeting_id"])[0], 200)
+        with database.connection() as conn:
+            self.assertIsNone(conn.execute("SELECT id FROM live_sessions WHERE id=?", (sid,)).fetchone())
+            self.assertIsNone(conn.execute("SELECT id FROM live_marks WHERE session_id=?", (sid,)).fetchone())
+
+    def test_analysis_failure_keeps_transcript_and_reports_it_to_window(self):
+        with patch("live_sessions.AudioCapture", FakeCapture), patch("live_sessions.LiveTranscriber", FakeTranscriber), \
+             patch("live_sessions.final_transcription", return_value=TRANSCRIPTION), \
+             patch("database.claim_analysis", return_value=True), \
+             patch("meetings.run_analysis", side_effect=lambda mid: database.fail_analysis(mid, "IA no disponible")):
+            sid = self.manager.start(StartSession(userName="Juan"))["id"]
+            self.manager.finish(sid)
+            ready = self.wait_for(sid, "lista")
+        self.assertEqual(ready["error"], "IA no disponible")
+        self.assertEqual(database.get_meeting(ready["meeting_id"])["texto"], TRANSCRIPTION["texto"])
 
     def test_interrupted_session_keeps_audio_and_can_finalize(self):
         with patch("live_sessions.AudioCapture", FakeCapture), patch("live_sessions.LiveTranscriber", FakeTranscriber), \

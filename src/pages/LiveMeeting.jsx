@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowUpRight, CircleDot, Mic2, MonitorSpeaker, Play } from "lucide-react";
 import { PageHeading } from "../components/UI.jsx";
+import { liveHandoff } from "../lib/liveHandoff.js";
 import { listLiveSessions, openFloatingWindow } from "../services/api.js";
 
 const labels = { capturando: "Escuchando", pausada: "Pausada", finalizando: "Transcribiendo",
@@ -11,13 +12,22 @@ export default function LiveMeeting() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const trackedSession = useRef(null);
   useEffect(() => {
     let mounted = true;
     let timer;
     const refresh = async () => {
       try {
         const result = await listLiveSessions();
-        if (mounted) setSessions(result.items);
+        if (mounted) {
+          setSessions(result.items);
+          const handoff = liveHandoff(result.items, trackedSession.current);
+          trackedSession.current = handoff.trackedId;
+          if (handoff.meetingId) {
+            window.location.hash = "/resultados/" + handoff.meetingId;
+            return;
+          }
+        }
       } catch (failure) {
         if (mounted) setError(failure.message);
       }
@@ -30,7 +40,7 @@ export default function LiveMeeting() {
     setLoading(true); setError(""); setNotice("");
     try {
       const result = await openFloatingWindow();
-      setNotice(result.ya_estaba_abierta ? "La ventana flotante ya está abierta." : "Ventana flotante abierta. Puedes moverla sobre tu reunión.");
+      setNotice(result.ya_estaba_abierta ? "La ventana flotante ya está abierta." : "Ventana flotante abierta. Puedes moverla sobre tu reunión. Al terminar, la página abrirá los resultados automáticamente.");
     } catch (failure) { setError(failure.message); }
     finally { setLoading(false); }
   }
