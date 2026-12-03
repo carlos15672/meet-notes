@@ -6,6 +6,7 @@ class Segmento(BaseModel):
     inicio: float = Field(ge=0, allow_inf_nan=False)
     fin: float = Field(ge=0, allow_inf_nan=False)
     texto: str = Field(min_length=1, max_length=100000)
+    hablante_id: str | None = Field(default=None, pattern=r"^(microfono|remoto-[0-9]+)$")
 
     @model_validator(mode="after")
     def check_times(self):
@@ -22,6 +23,8 @@ class ResultadoTranscripcion(BaseModel):
     modelo: str = Field(min_length=1, max_length=200)
     revision_manual: bool = False
     reunion_origen: str | None = Field(default=None, max_length=80)
+    estado_hablantes: str | None = None
+    hablantes: list["Hablante"] = Field(default_factory=list, max_length=100)
 
     @field_validator("texto")
     @classmethod
@@ -29,6 +32,13 @@ class ResultadoTranscripcion(BaseModel):
         if not value.strip():
             raise ValueError("La transcripción está vacía.")
         return value.strip()
+
+
+class Hablante(BaseModel):
+    id: str = Field(pattern=r"^(microfono|remoto-[0-9]+)$")
+    nombre: str | None = Field(default=None, max_length=80)
+    origen: Literal["microfono", "sistema"]
+    confirmado: bool = False
 
 
 class CrearReunion(BaseModel):
@@ -94,6 +104,17 @@ class ResolverPropuesta(BaseModel):
     version: int = Field(ge=0)
     decision: Literal["confirmar", "descartar"]
     responsable: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class NombrarHablante(BaseModel):
+    nombre: str = Field(min_length=1, max_length=80)
+
+    @field_validator("nombre")
+    @classmethod
+    def nombre_no_vacio(cls, value):
+        if not value.strip():
+            raise ValueError("Escribe el nombre del hablante.")
+        return value.strip()
 
 
 class AnalisisConEvidencia(BaseModel):

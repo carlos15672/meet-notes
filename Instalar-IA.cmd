@@ -11,5 +11,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+".venv-backend\Scripts\python.exe" -u scripts\setup_speakers.py
+if errorlevel 1 (
+  echo No se pudieron instalar los modelos de hablantes. Conserva el error mostrado.
+  pause
+  exit /b 1
+)
 echo Instalacion completada. Ya puedes iniciar Reunion Notas.
 pause

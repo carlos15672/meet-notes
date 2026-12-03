@@ -23,6 +23,8 @@ backend/data/*.sqlite3
 backend/data/*.sqlite3-shm
 backend/data/*.sqlite3-wal
 backend/data/trabajos-temporales/
+backend/data/capturas-en-vivo/
+backend/data/ventana-flotante.lock
 
 # Respaldos y archivos auxiliares de desarrollo
 *.bak*

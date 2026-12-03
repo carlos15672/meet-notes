@@ -40,6 +40,8 @@ export async function createReviewedMeeting(data) {
   return createMeeting(data);
 }
 export const getMeeting = (id, signal) => request("/api/reuniones/" + encodeURIComponent(id), { signal });
+export const nameSpeaker = (meetingId, speakerId, nombre) => request(
+  "/api/reuniones/" + encodeURIComponent(meetingId) + "/hablantes/" + encodeURIComponent(speakerId), jsonOptions("PATCH", { nombre }));
 export const deleteMeeting = id => request("/api/reuniones/" + encodeURIComponent(id), { method: "DELETE" });
 export const analyzeMeeting = id => request("/api/reuniones/" + encodeURIComponent(id) + "/analizar", { method: "POST" });
 export const listMeetings = (q, offset, signal) => request("/api/reuniones?" + new URLSearchParams({ q, offset, limit: 20 }), { signal });
@@ -62,3 +64,7 @@ export const getJob = (id, signal) => request("/api/trabajos/" + encodeURICompon
 export const cancelJob = id => request("/api/trabajos/" + encodeURIComponent(id) + "/cancelar", { method: "POST" });
 export const cancelAnalysis = id => request("/api/reuniones/" + encodeURIComponent(id) + "/cancelar", { method: "POST" });
 export const resolveProposal = (meetingId, proposalId, data) => request("/api/reuniones/" + encodeURIComponent(meetingId) + "/propuestas/" + encodeURIComponent(proposalId), jsonOptions("PATCH", data));
+export const openFloatingWindow = () => request("/api/en-vivo/ventana", { method: "POST" });
+export const listLiveSessions = signal => request("/api/en-vivo/sesiones", { signal });
+export const discardLiveSession = id => request("/api/en-vivo/sesiones/" + encodeURIComponent(id) + "/descartar", { method: "POST" });
+export const retryLiveSession = id => request("/api/en-vivo/sesiones/" + encodeURIComponent(id) + "/finalizar", { method: "POST" });

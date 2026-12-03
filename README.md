@@ -1,6 +1,95 @@
-# meet-notes — Etapas 4 y 5
+# meet-notes — Captura e identificación de hablantes
 
 Aplicación local para transcribir reuniones, generar resúmenes, encontrar tareas personales y guardar notas.
+
+## Captura en vivo (fases 1 a 6)
+
+En Windows se pueden capturar simultáneamente el sonido que sale por la computadora
+(WASAPI loopback) y el micrófono. Funciona con reuniones de Zoom, Meet, Teams u otra
+aplicación que reproduzca audio en esta computadora; la captura loopback incluye
+también otros sonidos del sistema. No requiere iniciar sesión en esas plataformas.
+La sección **En vivo** abre una ventana flotante nativa que permanece encima de
+Zoom, Meet, Teams u otras aplicaciones. El backend y el frontend deben estar
+iniciados antes de abrirla.
+
+1. Inicia el proyecto con `npm.cmd start` y entra en **En vivo**.
+2. Pulsa **Abrir ventana flotante**. Escribe el nombre con el que te mencionan,
+   agrega un título si quieres y elige la salida de audio y el micrófono.
+3. Pulsa **Iniciar escucha**. La ventana muestra la duración, el último fragmento
+   transcrito y los controles **Pausar**, **Marcar momento** y **Terminar y resumir**.
+4. Pulsa **Terminar y resumir**. En cuanto se guarde la transcripción, la página
+   **En vivo** pasará automáticamente a **Resultados** mientras termina el análisis.
+   La ventana también conserva el botón **Abrir resultados** y la reunión aparece
+   en Historial. Si cierras la ventana durante una captura, te pedirá terminarla primero.
+
+La ventana ajusta su altura al contenido de cada etapa para ocupar menos espacio;
+puedes moverla arrastrando su encabezado.
+
+Las marcas aparecen en **Resultados → Transcripción** con su minuto y el fragmento
+de texto cercano. Pulsa **Ver fragmento** para ir a ese punto de la transcripción.
+Si no hubo voz transcrita cerca de una marca, se muestra sin atribuirle una frase.
+El audio temporal se elimina al guardar la transcripción final; las marcas permiten
+ubicar texto, pero no reproducir el audio después.
+
+La ventana usa PySide6 y se comunica con la API local. Para abrirla desde la consola
+con el backend iniciado, ejecuta:
+
+~~~powershell
+.\.venv-backend\Scripts\python.exe scripts\floating_window.py
+~~~
+
+Los mismos controles están disponibles en `http://127.0.0.1:8000/docs`:
+
+1. Abre meet-notes con `npm.cmd start` y consulta `GET /api/en-vivo/dispositivos`.
+2. Usa `POST /api/en-vivo/sesiones` con JSON, por ejemplo
+   `{"userName":"Juan","title":"Revisión UX/UI"}`. Puedes añadir
+   `system_device_id` y `microphone_device_id` de la lista para elegir dispositivos.
+3. Consulta `GET /api/en-vivo/sesiones/{id}` para ver la duración y los segmentos
+   provisionales. Whisper analiza ventanas de unos 12 segundos mientras las dos pistas se
+   siguen grabando.
+4. Usa `POST /api/en-vivo/sesiones/{id}/pausar`, `/reanudar` o `/marcar`.
+5. Usa `POST /api/en-vivo/sesiones/{id}/finalizar`. Consulta el estado hasta que
+   sea `lista`; la reunión aparece en Historial y `meeting_id` permite consultarla por API. La vista previa
+   transcribe la mezcla; al terminar se transcriben las dos pistas por separado y después se ejecuta el análisis con Qwen.
+
+Se guardan pistas PCM a 16 kHz en `backend/data/capturas-en-vivo/{id}` mientras
+la reunión está en curso. Si el servidor se reinicia, consulta
+`GET /api/en-vivo/sesiones` para encontrar la sesión `interrumpida` y finalízala
+con la misma ruta. Tras guardar la transcripción final se borra el audio temporal.
+El límite de captura es de 45 minutos. Las marcas se guardan con su segundo de
+la reunión. Inicia la captura únicamente durante una reunión en la que esté
+permitido grabar.
+
+### Identificación de hablantes
+
+La transcripción final procesa por separado la pista del micrófono y la pista
+de audio del sistema. Las frases del micrófono se identifican con el nombre
+escrito al iniciar. Para el audio del sistema, un modelo local de segmentación
+detecta turnos de voz y otro calcula rasgos de cada voz; la similitud entre
+esos rasgos agrupa los turnos como **Hablante 1**, **Hablante 2**, etc.
+En **Resultados → Transcripción → Ver fragmentos con su hora** se ven las etiquetas.
+En la sección **Hablantes** puedes confirmar el nombre de cada voz remota;
+se guarda en esa reunión. Si una frase tiene varias voces o el modelo no la
+separa con suficiente claridad, aparece como **Voz sin identificar**.
+
+Los nombres de las voces remotas no vienen de Zoom, Meet ni Teams: debes
+confirmarlos. Al confirmar una voz como la persona indicada para sus tareas,
+una frase explícita como «yo voy a revisar los bocetos» aparece en **Por
+confirmar** con la cita y la hora; sólo se vuelve pendiente al confirmarla.
+La asignación automática puede fallar con voces parecidas, música, ruido o
+personas que hablan a la vez. Revisa las etiquetas y las citas antes de usarlas.
+
+Los modelos ONNX se instalan con **Instalar-IA.cmd** o, desde PowerShell, con
+`.\.venv-backend\Scripts\python.exe scripts\setup_speakers.py`.
+Se guardan en `backend/modelos/diarizacion` y
+el audio se procesa localmente. Requiere `onnxruntime` de
+`backend/requirements.txt`. Una reunión grabada antes de instalar los modelos
+no se puede etiquetar después porque el audio temporal se borra al finalizar.
+
+Para verificar el flujo completo sin modificar tus reuniones, ejecuta
+`.\.venv-backend\Scripts\python.exe -u scripts\verify_live_pipeline.py`.
+Usa una base temporal y el audio de muestra, luego comprueba Whisper, Qwen y
+la eliminación del audio temporal.
 
 ## Inicio en Windows
 
@@ -125,7 +214,7 @@ No se exige arrastrar archivos ni usar combinaciones de dos manos para las accio
 - Las pruebas del guardado, las rutas y la compilación pasaron; la nueva interfaz todavía requiere una comprobación visual completa en navegador.
 - Un modelo pequeño puede omitir tareas o interpretar mal una conversación; las citas permiten revisar los pendientes contra la transcripción.
 - Se admiten archivos de hasta 100 MB y audios de hasta 45 minutos. En CPU, las grabaciones largas pueden tardar varios minutos.
-- Esta entrega está orientada a un usuario en su propia computadora; no incorpora cuentas, diarización de hablantes ni publicación en internet.
+- Esta entrega está orientada a un usuario en su propia computadora; no incorpora cuentas ni publicación en internet.
 - La conformidad WCAG y las pruebas de usabilidad con personas todavía no están certificadas.
 
 

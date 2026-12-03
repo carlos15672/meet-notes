@@ -80,6 +80,16 @@ def initialize():
                 meeting_id TEXT, status TEXT NOT NULL, stage TEXT NOT NULL,
                 error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS live_sessions (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, user_name TEXT NOT NULL,
+                status TEXT NOT NULL, duration REAL NOT NULL DEFAULT 0,
+                segments TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '',
+                meeting_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS live_marks (
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+                second REAL NOT NULL, created_at TEXT NOT NULL
+            );
         """)
 
 
@@ -110,6 +120,9 @@ def get_meeting(meeting_id):
             raise NotFoundError("No se encontró la reunión.")
         tasks = conn.execute("SELECT * FROM tasks WHERE meeting_id=? ORDER BY rowid", (meeting_id,)).fetchall()
         proposals = conn.execute("SELECT * FROM proposals WHERE meeting_id=? AND estado='pendiente' ORDER BY rowid", (meeting_id,)).fetchall()
+        marks = conn.execute("""SELECT lm.id,lm.second,lm.created_at FROM live_marks lm
+            JOIN live_sessions ls ON ls.id=lm.session_id WHERE ls.meeting_id=?
+            ORDER BY lm.second,lm.created_at""", (meeting_id,)).fetchall()
     analysis = json.loads(row["analysis"]) if row["analysis"] else {}
     general = analysis.get("resumen_general", "")
     if not general and analysis:
@@ -126,9 +139,50 @@ def get_meeting(meeting_id):
             "progress": row["progress"], "resumen": analysis.get("resumen"),
             "evidencias_resumen": analysis.get("evidencias_resumen", {}),
             "analysis_model": analysis.get("modelo"), "advertencias": analysis.get("advertencias", []),
-            "resumen_general": general, "proximas_reuniones": analysis.get("proximas_reuniones", []),
+            # None marks analyses saved before the overview existed; "" means none was found.
+            "resumen_general": general if general or "resumen_general" in analysis else None, "proximas_reuniones": analysis.get("proximas_reuniones", []),
             "por_confirmar": [{**dict(p), "opciones": json.loads(p["opciones"])} for p in proposals],
+            "marcas": [dict(mark) for mark in marks],
             "pendientes": [task_dict(task) for task in tasks]}
+
+
+def name_speaker(meeting_id, speaker_id, name):
+    """Persist a user-confirmed remote speaker name without changing the audio evidence."""
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT transcription,user_name,analysis_status FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+        if not row:
+            raise NotFoundError("No se encontró la reunión.")
+        transcription = json.loads(row["transcription"])
+        speaker = next((item for item in transcription.get("hablantes", []) if item["id"] == speaker_id), None)
+        if not speaker or speaker["origen"] != "sistema":
+            raise NotFoundError("No se encontró ese hablante remoto.")
+        speaker["nombre"] = name
+        speaker["confirmado"] = True
+        conn.execute("UPDATE meetings SET transcription=?,updated_at=? WHERE id=?",
+                     (json.dumps(transcription, ensure_ascii=False), now(), meeting_id))
+        if row["analysis_status"] == "listo":
+            conn.execute("""DELETE FROM proposals WHERE meeting_id=? AND estado='pendiente'
+                AND motivo='Compromiso en primera persona de un hablante identificado; confirma la tarea.'""",
+                (meeting_id,))
+            _insert_speaker_proposals(conn, meeting_id, transcription, row["user_name"])
+    return get_meeting(meeting_id)
+
+
+def _insert_speaker_proposals(conn, meeting_id, transcription, user_name):
+    from speaker_commitments import proposals
+    existing = {row[0].casefold() for row in conn.execute(
+        "SELECT evidencia FROM tasks WHERE meeting_id=? UNION SELECT evidencia FROM proposals WHERE meeting_id=?",
+        (meeting_id, meeting_id))}
+    for proposal in proposals(transcription, user_name):
+        if proposal["evidencia"].casefold() in existing:
+            continue
+        conn.execute("""INSERT INTO proposals (id,meeting_id,descripcion,responsable,fecha_limite,
+            evidencia,inicio,fin,motivo,opciones) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (str(uuid4()), meeting_id, proposal["descripcion"], user_name, None,
+             proposal["evidencia"], proposal["inicio"], proposal["fin"], proposal["motivo"],
+             json.dumps([user_name], ensure_ascii=False)))
+        existing.add(proposal["evidencia"].casefold())
 
 
 def list_meetings(query="", offset=0, limit=20):
@@ -160,6 +214,7 @@ def delete_meeting(meeting_id):
         # Retain an anonymous terminal job token so an outstanding poll can finish.
         conn.execute("""UPDATE jobs SET meeting_id=NULL,title='',user_name='',file_name='',input_path='',updated_at=?
                         WHERE meeting_id=?""", (now(), meeting_id))
+        conn.execute("DELETE FROM live_sessions WHERE meeting_id=?", (meeting_id,))
         conn.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
     return {"id": meeting_id, "eliminada": True}
 
@@ -190,7 +245,7 @@ def finish_analysis(meeting_id, analysis, token=None):
     stamp = now()
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT analysis_status,analysis_token FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+        row = conn.execute("SELECT analysis_status,analysis_token,transcription,user_name FROM meetings WHERE id=?", (meeting_id,)).fetchone()
         if not row:
             raise NotFoundError("No se encontró la reunión.")
         if token is not None and (row["analysis_status"] != "procesando" or row["analysis_token"] != token):
@@ -207,6 +262,7 @@ def finish_analysis(meeting_id, analysis, token=None):
                             VALUES (?,?,?,?,?,?,?,?,?,?)""", (str(uuid4()), meeting_id, proposal["descripcion"], proposal.get("responsable"),
                 proposal.get("fecha_limite"), proposal["evidencia"], proposal.get("inicio"), proposal.get("fin"),
                 proposal["motivo"], json.dumps(proposal.get("opciones", []), ensure_ascii=False)))
+        _insert_speaker_proposals(conn, meeting_id, json.loads(row["transcription"]), row["user_name"])
         stored = {key: value for key, value in analysis.items() if key not in ("pendientes", "por_confirmar")}
         conn.execute("""UPDATE meetings SET analysis=?,analysis_status='listo',analysis_error='',
                         progress=100,updated_at=? WHERE id=?""",
@@ -316,3 +372,10 @@ def recover_jobs():
     with connection() as conn:
         conn.execute("""UPDATE jobs SET status='error',error=?,updated_at=? WHERE status='procesando'""",
                      ("El servidor se reinició. Puedes volver a intentar el procesamiento.",now()))
+
+
+def recover_live_sessions():
+    with connection() as conn:
+        conn.execute("""UPDATE live_sessions SET status='interrumpida',error=?,updated_at=?
+            WHERE status IN ('capturando','pausada','finalizando','analizando')""",
+            ("La aplicación se reinició. La captura guardada puede finalizarse.", now()))

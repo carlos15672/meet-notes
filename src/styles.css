@@ -107,6 +107,18 @@ h3 { font-size: 1rem; font-weight: 650; }
 .help { font-size: .875rem; line-height: 1.6; }
 .badge { display: inline-flex; align-items: center; width: fit-content; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 999px; color: #334155; background: #f1f5f9; font-size: .75rem; font-weight: 650; }
 .card { background: var(--surface); border: 1px solid var(--divider); border-radius: var(--radius); box-shadow: 0 2px 5px #0f172a03; }
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 24px; align-items: stretch; }
+.live-main, .live-guide, .live-recent { padding: 28px; }
+.live-main { display: grid; justify-items: start; gap: 18px; }
+.live-main > p { max-width: 58ch; }
+.live-guide { display: grid; gap: 20px; align-content: start; }
+.live-guide > div { display: flex; align-items: start; gap: 13px; }
+.live-guide > div > svg { color: var(--accent); flex: none; margin-top: 2px; }
+.live-guide h2 { margin-bottom: 6px; }
+.live-recent { display: grid; justify-items: start; gap: 12px; margin-top: 24px; }
+.live-recent > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.live-recent .badge { gap: 6px; }
+@media (max-width: 780px) { .live-grid { grid-template-columns: 1fr; } }
 
 /* ==========================================================================
    4. Controles, botones y formulario de carga de reunión
@@ -204,6 +216,9 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
 .meeting-saved { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin: -8px 0 24px; }
 .meeting-saved .file-name { font-size: .75rem; font-weight: 400; flex: 1; }
 .saved-label { color: #166534; font-weight: 550; }
+.marks-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: -8px 0 24px; padding: 10px 16px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; font-size: .875rem; }
+.marks-notice svg { color: var(--accent); flex-shrink: 0; }
+.marks-notice .text-link { margin-left: auto; }
 .results-card { overflow: hidden; }
 .tabs { display: flex; padding: 0 24px; gap: 26px; border-bottom: 1px solid var(--divider); }
 .tabs button { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 62px; padding: 14px 4px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: .875rem; font-weight: 650; }
@@ -223,11 +238,20 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
 .transcript-heading .help { margin-top: 8px; }
 .transcript-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .transcript-text { min-height: 220px; line-height: 1.8; }
+.marked-moments { display: grid; gap: 12px; padding: 16px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; }
+.marked-moments h3 { font-size: .9375rem; }
+.marked-moments ol { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
+.marked-moments li { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; background: white; font-size: .875rem; }
+.marked-moments li > span:nth-child(2) { line-height: 1.5; overflow-wrap: anywhere; }
+.mark-time { display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; font-weight: 650; }
+.mark-time svg { color: var(--accent); }
 .transcript-segments { border-top: 1px solid var(--divider); padding-top: 12px; }
 .transcript-segments summary { padding: 12px 4px; min-height: 48px; cursor: pointer; font-weight: 650; }
 .transcript-segments ol { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 14px; }
 .transcript-segments li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 14px; background: var(--background); border-radius: 10px; }
+.transcript-segments li:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .segment-time { font-variant-numeric: tabular-nums; color: var(--muted); }
+@media (max-width: 700px) { .marked-moments li { grid-template-columns: 1fr; gap: 4px; } .marked-moments li .text-link { justify-self: start; } }
 
 .summary-content { display: grid; gap: 0; padding: 8px 30px 24px; }
 .summary-section { display: grid; gap: 16px; padding: 24px 0; border-bottom: 1px solid var(--divider); }
@@ -398,3 +422,12 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
   .nav-link[aria-current="page"],
   .tabs button[aria-selected="true"] { border: 2px solid Highlight; }
 }
+.speaker-review { border: 1px solid #d9e6f0; border-radius: 14px; padding: 16px; margin: 18px 0; }
+.speaker-review h3 { margin: 0 0 6px; }
+.speaker-list { display: grid; gap: 10px; margin-top: 14px; }
+.speaker-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.speaker-row form { display: flex; gap: 8px; flex-wrap: wrap; }
+.speaker-row input { min-width: 170px; padding: 8px 10px; border: 1px solid #b7cbdc; border-radius: 8px; }
+.segment-speaker { color: #27648f; font-size: .9em; }
+/* With a speaker label: time and speaker on one line, the text below at full width. */
+.transcript-segments li:has(.segment-speaker) > p { grid-column: 1 / -1; }
