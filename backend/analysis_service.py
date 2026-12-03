@@ -14,6 +14,7 @@ from schemas import AnalisisConEvidencia
 from process_control import check_cancelled, run_cancellable
 from task_matching import deduplicate, identities, named_people, signature, supports_task
 from assignment_rules import assignment, supplement_tasks, upcoming_meetings
+from name_matching import is_alias, mentions, name_aliases
 
 logger = logging.getLogger("uvicorn.error")
 _inference_lock = threading.Lock()
@@ -60,7 +61,7 @@ def chunks(text, size=6000):
         yield current
 
 
-def infer(chunk, user_name, cancelled=None):
+def infer(chunk, user_name, cancelled=None, aliases=()):
     executable = engine_path()
     if not executable.is_file() or not MODEL_PATH.is_file():
         raise AnalysisUnavailableError("Falta preparar la IA local. Ejecuta Instalar-IA.cmd en la carpeta del proyecto y después pulsa Reintentar análisis.")
@@ -89,9 +90,15 @@ SINTESIS: una frase general con evidencia literal, o null.
 Usa listas vacías si falta información. Evita repetir tareas, citas o temas.
 Descripciones y textos de resumen: máximo 20 palabras. Citas: máximo 40 palabras.
 No inventes personas, acciones ni decisiones. Termina cuando cierres el objeto JSON."""
-    if not re.search(r"(?<!\w)" + re.escape(name_key(user_name)) + r"(?!\w)", name_key(chunk)):
+    aliases = list(aliases) or [user_name]
+    if not mentions(chunk, aliases):
         system += "\nEl nombre indicado no aparece en este fragmento: pendientes debe ser [].\n"
-    user = json.dumps({"nombre": user_name, "transcripcion": chunk}, ensure_ascii=False)
+    data = {"nombre": user_name, "transcripcion": chunk}
+    spelled = [alias for alias in aliases if name_key(alias) != name_key(user_name)]
+    if spelled:
+        # The transcript may spell the name differently ("Carla" for "Karla").
+        data["nombre_en_la_transcripcion"] = spelled
+    user = json.dumps(data, ensure_ascii=False)
     prompt = f"<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n"
     with tempfile.TemporaryDirectory(prefix="notas-analisis-") as temp:
         prompt_path, schema_path = Path(temp) / "prompt.txt", Path(temp) / "schema.json"
@@ -135,19 +142,18 @@ def evidence_times(evidence, segments):
     return (matches[0]["inicio"], matches[-1]["fin"]) if matches else (None, None)
 
 
-def ground_tasks(candidates, text, segments, user_name):
+def ground_tasks(candidates, text, segments, user_name, aliases=()):
     accepted, seen, rejected = [], set(), 0
     source = normalized(text)
     for task in candidates:
         evidence = task["evidencia"].strip()
         quote = normalized(evidence)
-        owner = name_key(user_name)
         # An interest is not an assignment merely because it names the user.
         evidence_key = name_key(evidence)
         tentative = re.search(r"\b(?:quiere|quisiera|le gustaria|desearia|desea|tal vez)\b", evidence_key)
         commitment = re.search(r"\b(?:se compromete a|se comprometio a|queda encargado de|quedo encargado de|debe|debera|tiene que)\b", evidence_key)
-        if (name_key(task["responsable"]) != owner or quote not in source
-                or not re.search(r"(?<!\w)" + re.escape(owner) + r"(?!\w)", evidence_key)
+        if (not is_alias(task["responsable"], [user_name, *aliases]) or quote not in source
+                or not mentions(evidence, [user_name, *aliases])
                 or not supports_task(task["descripcion"], evidence)
                 or (tentative and not commitment)):
             rejected += 1
@@ -225,13 +231,14 @@ def analyze_transcript(meeting, progress=lambda value: None, cancelled=None):
     summary = {"temas": [], "acuerdos": [], "conclusiones": []}
     evidence = {"temas": [], "acuerdos": [], "conclusiones": []}
     merge_summary(summary, evidence, explicit_agreements(meeting["texto"]), meeting["texto"])
+    aliases = name_aliases(meeting["userName"], meeting["texto"])
     candidates, doubtful, synthesis = [], [], []
     while not _inference_lock.acquire(timeout=.25):
         check_cancelled(cancelled)
     try:
         for index, part in enumerate(parts):
             check_cancelled(cancelled)
-            response = infer(part, meeting["userName"], cancelled=cancelled)
+            response = infer(part, meeting["userName"], cancelled=cancelled, aliases=aliases)
             candidates.extend(response["pendientes"])
             doubtful.extend(response.get("por_confirmar", []))
             item = response.get("sintesis")
@@ -243,30 +250,38 @@ def analyze_transcript(meeting, progress=lambda value: None, cancelled=None):
     finally:
         _inference_lock.release()
     check_cancelled(cancelled)
-    candidates, doubtful = supplement_tasks(candidates, doubtful, meeting["texto"], meeting["userName"])
-    tasks, proposals, rejected = classify_tasks(candidates, doubtful, meeting)
+    for task in candidates + doubtful:
+        # The model may copy the transcript's spelling of the name ("Carla").
+        if task.get("responsable") and is_alias(task["responsable"], aliases):
+            task["responsable"] = meeting["userName"]
+    candidates, doubtful = supplement_tasks(candidates, doubtful, meeting["texto"], meeting["userName"], aliases)
+    tasks, proposals, rejected = classify_tasks(candidates, doubtful, meeting, aliases)
     scheduled = upcoming_meetings(meeting["texto"])
     warnings = []
     identified_user = any(speaker.get("confirmado") and name_key(speaker.get("nombre") or "") == name_key(meeting["userName"])
                           and any(segment.get("hablante_id") == speaker["id"] for segment in meeting.get("segmentos", []))
                           for speaker in meeting.get("hablantes", []))
-    if not identified_user and not re.search(r"(?<!\w)" + re.escape(name_key(meeting["userName"])) + r"(?!\w)", name_key(meeting["texto"])):
+    if not identified_user and not mentions(meeting["texto"], aliases):
         warnings.append("El nombre indicado no aparece en la transcripción. Revisa que coincida con el nombre usado en la reunión; no se atribuyen tareas por suposición.")
     if rejected:
         warnings.append(f"Se omitieron {rejected} propuestas de pendientes sin una cita verificable y una asignación a tu nombre.")
-    return {"resumen": summary, "resumen_general": overview(summary, evidence, synthesis, scheduled),
+    # Long run-on quotes (common in live captures without punctuation) are left in the
+    # transcript; the overview adds the verified tasks instead.
+    general = " ".join(part for part in (overview(summary, evidence, synthesis, scheduled, limit=220),
+                                         task_overview(tasks, proposals, meeting["userName"])) if part)
+    return {"resumen": summary, "resumen_general": general,
             "proximas_reuniones": scheduled,
             "evidencias_resumen": evidence, "pendientes": tasks, "por_confirmar": proposals,
             "advertencias": warnings, "modelo": MODEL_PATH.stem}
 
 
-def overview(summary, evidence, synthesis=(), scheduled=()):
+def overview(summary, evidence, synthesis=(), scheduled=(), limit=350):
     """Brief extractive overview: only source fragments retained by the analysis."""
     selected = []
     choices = list(synthesis[:1]) + list(summary.get("acuerdos", [])[:1]) + list(scheduled[:1]) + list(evidence.get("temas", [])) + list(synthesis[1:])
     for quote in choices:
         quote = quote.strip()
-        if not quote or len(quote) > 350 or any(normalized(quote) in normalized(old) or normalized(old) in normalized(quote) for old in selected):
+        if not quote or len(quote) > limit or any(normalized(quote) in normalized(old) or normalized(old) in normalized(quote) for old in selected):
             continue
         if sum(map(len, selected)) + len(quote) > 750:
             continue
@@ -276,11 +291,28 @@ def overview(summary, evidence, synthesis=(), scheduled=()):
     return ' '.join(q if q[-1:] in '.!?' else q + '.' for q in selected)
 
 
-def classify_tasks(candidates, doubtful, meeting):
+def task_overview(tasks, proposals, user_name):
+    """Fallback overview built only from verified tasks when no summary quote survived."""
+    items = [task["descripcion"].rstrip(".") for task in tasks][:4]
+    items = [item[:1].lower() + item[1:] for item in items]
+    pending = len(proposals)
+    if not items and not pending:
+        return ""
+    parts = []
+    if items:
+        listed = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " y " + items[-1]
+        parts.append(f"Se asignaron tareas a {user_name}: {listed}.")
+    if pending:
+        parts.append(f"Hay {pending} {'tarea' if pending == 1 else 'tareas'} por confirmar.")
+    return " ".join(parts)
+
+
+def classify_tasks(candidates, doubtful, meeting, aliases=()):
     text, user = meeting["texto"], meeting["userName"]
     segments = meeting["segmentos"]
     names = identities(text, user)
-    accepted, rejected = ground_tasks(candidates, text, segments, user)
+    aliases = list(aliases) or name_aliases(user, text)
+    accepted, rejected = ground_tasks(candidates, text, segments, user, aliases)
     certain, proposals, seen = [], [], set()
     owner = name_key(user)
     def add_proposal(task, reason):
@@ -316,15 +348,15 @@ def classify_tasks(candidates, doubtful, meeting):
         elif re.search(r'\b(?:podria|podrias|puedes|deberia|alguien|tal vez)\b', quote):
             add_proposal(task, "La asignación no es explícita. Confirma si esta tarea te corresponde.")
         else:
-            if assignment(task["evidencia"], user):
+            if assignment(task["evidencia"], user, aliases):
                 certain.append(task)
             else:
                 add_proposal(task, "La cita no confirma una asignación directa. Revisa si te corresponde.")
     for task in candidates:
         if any(normalized(item["evidencia"]) == normalized(task["evidencia"]) and signature(item["descripcion"]) == signature(task["descripcion"]) for item in certain):
             continue
-        if name_key(task["responsable"]).split()[0] == owner.split()[0] and normalized(task["evidencia"]) in normalized(text):
-            if re.search(r'(?<!\w)' + re.escape(owner.split()[0]) + r'(?!\w)', name_key(task["evidencia"])):
+        if is_alias(task["responsable"], [user, *aliases]) and normalized(task["evidencia"]) in normalized(text):
+            if mentions(task["evidencia"], [user, *aliases]):
                 add_proposal(task, "Revisa el nombre y el contexto antes de confirmar esta tarea.")
     for task in doubtful:
         add_proposal(task, task.get("motivo") or "No se pudo confirmar el responsable.")

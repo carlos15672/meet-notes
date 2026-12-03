@@ -428,4 +428,6 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
 .speaker-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .speaker-row form { display: flex; gap: 8px; flex-wrap: wrap; }
 .speaker-row input { min-width: 170px; padding: 8px 10px; border: 1px solid #b7cbdc; border-radius: 8px; }
-.segment-speaker { margin-left: 10px; color: #27648f; font-size: .9em; }
+.segment-speaker { color: #27648f; font-size: .9em; }
+/* With a speaker label: time and speaker on one line, the text below at full width. */
+.transcript-segments li:has(.segment-speaker) > p { grid-column: 1 / -1; }

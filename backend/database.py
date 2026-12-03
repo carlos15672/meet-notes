@@ -139,7 +139,8 @@ def get_meeting(meeting_id):
             "progress": row["progress"], "resumen": analysis.get("resumen"),
             "evidencias_resumen": analysis.get("evidencias_resumen", {}),
             "analysis_model": analysis.get("modelo"), "advertencias": analysis.get("advertencias", []),
-            "resumen_general": general, "proximas_reuniones": analysis.get("proximas_reuniones", []),
+            # None marks analyses saved before the overview existed; "" means none was found.
+            "resumen_general": general if general or "resumen_general" in analysis else None, "proximas_reuniones": analysis.get("proximas_reuniones", []),
             "por_confirmar": [{**dict(p), "opciones": json.loads(p["opciones"])} for p in proposals],
             "marcas": [dict(mark) for mark in marks],
             "pendientes": [task_dict(task) for task in tasks]}

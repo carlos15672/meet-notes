@@ -160,7 +160,7 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
           </details>}
         </div> : !ready ? <EmptyState icon={icon} title={analyzing ? "Estamos analizando tu reunión" : "El análisis todavía no está listo"}><p>{analyzing ? "El resultado aparecerá aquí cuando termine. Mientras tanto puedes consultar la transcripción." : "Usa el botón de análisis que aparece arriba para continuar."}</p></EmptyState>
         : id === "summary" ? <div className="summary-content">
-          <section className="summary-section"><h2>Resumen general</h2><p className="overview-text">{meeting.resumen_general || "Esta reunión se procesó con una versión anterior. Sus temas y acuerdos están disponibles abajo."}</p></section>
+          <section className="summary-section"><h2>Resumen general</h2><p className="overview-text">{meeting.resumen_general || (meeting.resumen_general === "" ? "No se encontraron frases con suficiente contexto para un resumen general. Revisa la transcripción y tus pendientes." : "Esta reunión se procesó con una versión anterior. Sus temas y acuerdos están disponibles abajo.")}</p></section>
           {meeting.proximas_reuniones?.length > 0 && <section className="summary-section"><h2>Próxima reunión</h2><ul>{meeting.proximas_reuniones.map((text, i) => <li key={i}>{text}</li>)}</ul></section>}
           {[["temas", "Temas tratados"], ["acuerdos", "Acuerdos"]].map(([key, label]) => <section key={key} className="summary-section"><h2>{label}</h2>
             {meeting.resumen[key].length ? <ul>{meeting.resumen[key].map((text, i) => <li key={i}>{text}

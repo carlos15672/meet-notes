@@ -1,6 +1,8 @@
 """Incremental previews and a complete final transcript from aligned live PCM tracks."""
+import re
 import threading
 import wave
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +10,50 @@ import numpy as np
 from live_audio import SAMPLE_RATE, mixed_samples, read_track, sample_count
 from whisper_service import TranscriptionBusyError, transcribe_samples, transcribir_audio
 from speaker_diarization import diarize_system, label_segments
+from name_matching import fold
+
+ECHO_MARGIN = 2.0
+ECHO_SIMILARITY = .6
+ECHO_ALL_WORDS = .7
+
+
+def _words(text):
+    return re.findall(r"\w+", fold(text))
+
+
+def _word_heard(word, heard):
+    if word in heard:
+        return True
+    if len(word) < 4:
+        return any(word in other for other in heard)
+    return any(SequenceMatcher(None, word, other).ratio() >= .75 for other in heard)
+
+
+def remove_echo(microphone, system):
+    """Drop microphone segments that repeat what the speakers played at the same time.
+
+    Without headphones the microphone hears the remote voices again. The system
+    track is the clean digital copy, so the microphone version is discarded.
+    """
+    kept, removed = [], 0
+    for segment in microphone:
+        words = _words(segment["texto"])
+        heard = {word for other in system
+                 if other["inicio"] < segment["fin"] + ECHO_MARGIN and other["fin"] > segment["inicio"] - ECHO_MARGIN
+                 for word in _words(other["texto"])}
+        if not words or not heard:
+            kept.append(segment)
+            continue
+        def share(candidates):
+            return sum(_word_heard(word, heard) for word in candidates) / len(candidates)
+        # Short words ("y", "yo", "la") appear in almost any reply, so they only decide
+        # when nearly the whole phrase repeats; content words decide otherwise.
+        long_words = [word for word in words if len(word) >= 4]
+        if (len(long_words) >= 2 and share(long_words) >= ECHO_SIMILARITY) or share(words) >= ECHO_ALL_WORDS:
+            removed += 1
+            continue
+        kept.append(segment)
+    return kept, removed
 
 WINDOW = 12 * SAMPLE_RATE
 TAIL = int(1.5 * SAMPLE_RATE)
@@ -75,8 +121,9 @@ def final_transcription(directory, user_name=None):
                 continue
             segments, language, model = transcribe_samples(samples)
             tracks[track] = segments
-        segments = [{**item, "hablante_id": "microfono"} for item in tracks["microfono"]]
         system = tracks["sistema"]
+        tracks["microfono"], _ = remove_echo(tracks["microfono"], system)
+        segments = [{**item, "hablante_id": "microfono"} for item in tracks["microfono"]]
         status = "sin_audio_remoto"
         if system:
             try:
