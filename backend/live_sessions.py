@@ -158,15 +158,26 @@ class SessionManager:
             state = get_session(session_id)
             if state["status"] not in ("interrumpida", "error") or state["meeting_id"]:
                 raise database.ConflictError("Solo se puede descartar una captura interrumpida o fallida sin resultados guardados.")
-            if self.active and self.active[0] == session_id:
-                _, capture, transcriber = self.active
-                capture.stop()
-                transcriber.stop()
-                self.active = None
-            clean_workspace(session_id)
-            with database.connection() as conn:
-                conn.execute("DELETE FROM live_sessions WHERE id=?", (session_id,))
-            return {"id": session_id, "descartada": True}
+            return self._remove(session_id)
+
+    def cancel(self, session_id):
+        """Stop a capture started by mistake without transcribing or saving it."""
+        with self.lock:
+            state = get_session(session_id)
+            if state["status"] not in ("capturando", "pausada") or not self.active or self.active[0] != session_id:
+                raise database.ConflictError("Solo se puede descartar una grabación que esté en curso o en pausa.")
+            return self._remove(session_id)
+
+    def _remove(self, session_id):
+        if self.active and self.active[0] == session_id:
+            _, capture, transcriber = self.active
+            capture.stop()
+            transcriber.stop()
+            self.active = None
+        clean_workspace(session_id)
+        with database.connection() as conn:
+            conn.execute("DELETE FROM live_sessions WHERE id=?", (session_id,))
+        return {"id": session_id, "descartada": True}
 
     def _finalize(self, session_id, active):
         try:
@@ -317,3 +328,8 @@ def finish_session(session_id: str):
 @router.post("/sesiones/{session_id}/descartar")
 def discard_session(session_id: str):
     return manager.discard(session_id)
+
+
+@router.post("/sesiones/{session_id}/cancelar")
+def cancel_session(session_id: str):
+    return manager.cancel(session_id)

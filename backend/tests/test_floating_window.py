@@ -26,7 +26,7 @@ class FloatingWindowResponsivenessTests(unittest.TestCase):
         window._apply(state)
         window._clock_started = time.monotonic() - 2
         window._tick_clock()
-        self.assertEqual(window.rec_text.text(), "REC 00:02")
+        self.assertEqual(window.rec_text.text(), "Grabando 00:02")
 
         callbacks = []
         window.preview = False
@@ -40,6 +40,38 @@ class FloatingWindowResponsivenessTests(unittest.TestCase):
         self.assertFalse(window.pending)
         self.assertEqual(window.current["status"], "capturando")
         window.preview = True
+        window.close()
+
+    def test_finish_and_discard_ask_first_and_discard_returns_to_setup(self):
+        window = self.window_type(preview=True)
+        window.show()
+        calls = []
+        window._run = lambda operation, success, failure=None: calls.append(success)
+        window._ask = lambda *args, **kwargs: None
+        window._confirm_finish()
+        window._confirm_discard()
+        self.assertEqual(calls, [])
+        self.assertEqual(window.current["status"], "capturando")
+
+        window._ask = lambda *args, **kwargs: "accept"
+        window._confirm_discard()
+        self.assertTrue(window.pending)
+        calls[0]({"id": "vista-previa", "descartada": True})
+        self.assertFalse(window.pending)
+        self.assertIsNone(window.session_id)
+        self.assertEqual(window.pages.currentIndex(), 0)
+        self.assertIn("descartada", window.notice.text())
+        window.close()
+
+    def test_time_limit_warning_and_mark_count_are_visible(self):
+        window = self.window_type(preview=True)
+        window.show()
+        window._apply({"id": "limite", "status": "capturando", "duration": 41 * 60, "title": "Diseño",
+                       "user_name": "Ana", "segmentos": [], "marcas": [{"id": "1", "second": 5}],
+                       "meeting_id": None, "error": ""})
+        self.assertIn("Quedan 4 min", window.state_line.text())
+        self.assertEqual(window.marks_label.text(), "Para Ana · 1 momento marcado")
+        self.assertIn("Diseño", window.subtitle.toolTip())
         window.close()
 
     def test_interrupted_capture_is_compact_and_can_open_new_setup(self):

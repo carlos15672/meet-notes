@@ -151,6 +151,23 @@ class LiveSessionTests(unittest.TestCase):
                 self.assertIsNone(conn.execute("SELECT id FROM live_marks WHERE session_id=?", (sid,)).fetchone())
             self.assertEqual(live_sessions.get_session(fresh["id"])["status"], "capturando")
 
+    def test_capture_in_progress_can_be_cancelled_without_saving(self):
+        with patch("live_sessions.manager", self.manager), patch("live_sessions.AudioCapture", FakeCapture), \
+             patch("live_sessions.LiveTranscriber", FakeTranscriber):
+            sid = self.manager.start(StartSession(userName="Juan"))["id"]
+            self.manager.mark(sid)
+            self.manager.pause(sid)
+            status, result = self.request("POST", f"/api/en-vivo/sesiones/{sid}/cancelar")
+            self.assertEqual(status, 200)
+            self.assertTrue(result["descartada"])
+            self.assertIsNone(self.manager.active)
+            self.assertFalse(live_sessions.workspace(sid).exists())
+            with database.connection() as conn:
+                self.assertIsNone(conn.execute("SELECT id FROM live_sessions WHERE id=?", (sid,)).fetchone())
+                self.assertIsNone(conn.execute("SELECT id FROM meetings WHERE request_id=?", (sid,)).fetchone())
+            self.assertEqual(self.request("POST", f"/api/en-vivo/sesiones/{sid}/cancelar")[0], 404)
+            self.assertEqual(self.manager.start(StartSession(userName="Juan"))["status"], "capturando")
+
     def test_restart_during_analysis_reuses_saved_text_without_audio(self):
         sid = str(uuid4())
         with database.connection() as conn:

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { FileAudio, Upload, X } from "lucide-react";
-import { AUDIO_ACCEPT, formatBytes, validateAudio } from "../lib/validation.js";
+import { AUDIO_ACCEPT, MAX_AUDIO_SECONDS, formatBytes, validateAudio } from "../lib/validation.js";
+import { formatClock } from "../lib/time.js";
 
-export default function AudioPicker({ file, onChange }) {
+export default function AudioPicker({ file, onChange, duration = null, onDuration = () => {} }) {
   const inputRef = useRef(null);
   const [source, setSource] = useState("");
   const [error, setError] = useState("");
@@ -67,7 +68,7 @@ export default function AudioPicker({ file, onChange }) {
         <p className="upload-title">
           {file ? "Audio seleccionado" : "Elige el audio de tu reunión"}
         </p>
-        <p className="help">Busca el archivo en tu computadora.</p>
+        <p className="help">MP3, WAV, M4A o MP4 de tu computadora.</p>
 
         <input
           ref={inputRef}
@@ -97,7 +98,7 @@ export default function AudioPicker({ file, onChange }) {
             <FileAudio size={24} aria-hidden="true" />
             <div className="file-description">
               <p className="file-name">{file.name}</p>
-              <p className="help">{formatBytes(file.size)}</p>
+              <p className="help">{formatBytes(file.size)}{duration != null && <> · Duración {formatClock(duration)}</>}</p>
             </div>
             <button
               type="button"
@@ -116,6 +117,10 @@ export default function AudioPicker({ file, onChange }) {
               preload="metadata"
               src={source}
               aria-label={"Escuchar grabación: " + file.name}
+              onLoadedMetadata={event => {
+                const seconds = event.currentTarget.duration;
+                onDuration(Number.isFinite(seconds) && seconds > 0 ? seconds : null);
+              }}
               onError={() => {
                 setPlaybackError(
                   "Tu navegador no pudo reproducir la vista previa. Puedes intentar procesar el archivo."
@@ -124,10 +129,10 @@ export default function AudioPicker({ file, onChange }) {
             />
           )}
 
-          {playbackError && <p role="alert">{playbackError}</p>}
-          <p className="help">
-            Puedes escucharlo antes de procesar la reunión.
-          </p>
+          {playbackError && <p className="help" role="alert">{playbackError}</p>}
+          {duration > MAX_AUDIO_SECONDS
+            ? <p className="error-message" role="alert">El audio dura {formatClock(duration)} y el máximo es de 45 minutos. Recorta la grabación o elige otra.</p>
+            : <p className="help">Puedes escucharlo antes de procesar la reunión.</p>}
         </div>
       )}
 

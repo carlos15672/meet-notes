@@ -2,21 +2,23 @@ import { useRef, useState } from "react";
 import { ArrowRight, FileText, ListTodo, LoaderCircle, NotebookPen, ShieldCheck } from "lucide-react";
 import AudioPicker from "../components/AudioPicker.jsx";
 import { PageHeading } from "../components/UI.jsx";
-import { validateAudio, validateName } from "../lib/validation.js";
+import { MAX_AUDIO_SECONDS, missingForProcessing, validateAudio, validateName } from "../lib/validation.js";
 
 export default function NewMeeting({ draft, onChange, onProcess, processing, onCancel }) {
   const [nameTouched, setNameTouched] = useState(false);
   const [fileError, setFileError] = useState("");
+  const [duration, setDuration] = useState(null);
   const nameRef = useRef(null);
   const busy = processing.status === "processing";
   const nameError = nameTouched ? validateName(draft.name) : "";
-  const ready = !validateName(draft.name) && !validateAudio(draft.file);
+  const missing = missingForProcessing({ name: draft.name, file: draft.file, duration });
+  const ready = !missing;
   function submit(event) {
     event.preventDefault();
     if (busy) return;
     setNameTouched(true);
     if (validateName(draft.name)) { nameRef.current?.focus(); return; }
-    const error = validateAudio(draft.file);
+    const error = validateAudio(draft.file) || (duration > MAX_AUDIO_SECONDS ? "El audio supera el límite de 45 minutos." : "");
     setFileError(error);
     if (!error) onProcess();
   }
@@ -54,7 +56,7 @@ export default function NewMeeting({ draft, onChange, onProcess, processing, onC
             <span className="step-number" aria-hidden="true">2</span>
             <div><h2>Audio de la reunión</h2><p className="help">MP3, WAV, M4A o MP4 · Hasta 100 MB y 45 minutos.</p><p className="help">De los MP4 se utiliza solo el audio.</p></div>
           </div>
-          <AudioPicker file={draft.file} onChange={file => { setFileError(""); onChange("file", file); }} />
+          <AudioPicker file={draft.file} duration={duration} onDuration={setDuration} onChange={file => { setFileError(""); setDuration(null); onChange("file", file); }} />
         </fieldset>
         {fileError && <p className="error-message" role="alert">{fileError}</p>}
         <div className="process-area">
@@ -64,15 +66,15 @@ export default function NewMeeting({ draft, onChange, onProcess, processing, onC
             {!busy && <ArrowRight size={20} aria-hidden="true" />}
           </button>
           {busy && <button type="button" className="button secondary" onClick={onCancel}>Cancelar procesamiento</button>}
-          {processing.status === "cancelled" && <p role="status" className="help">Procesamiento cancelado. Puedes elegir otro audio o volver a intentarlo.</p>}
+          {processing.status === "cancelled" && <p role="status" className="success-notice">Procesamiento cancelado. Tu nombre y el audio siguen elegidos: puedes cambiarlos o volver a procesar.</p>}
           <p id="processing-help" className="help">
             {busy ? "Puede tardar unos minutos. El tiempo depende de la duración del audio."
               : ready ? "Todo listo. El procesamiento puede tardar unos minutos."
-              : "Escribe tu nombre y elige un audio para continuar."}
+              : missing}
           </p>
           <p className="sr-only" role="status" aria-live="polite">{busy ? processing.phase : ""}</p>
-          {processing.status === "error" && <p className="error-message" role="alert">{processing.error}</p>}
-          {processing.status === "success" && <a className="button secondary" href="#/resultados">Abrir resultados</a>}
+          {processing.status === "error" && <p className="error-message" role="alert">{processing.error} Tus datos siguen en el formulario; corrige lo indicado y vuelve a pulsar «Procesar reunión».</p>}
+          {processing.status === "success" && <><p className="success-notice" role="status">Reunión procesada y guardada en el historial.</p><a className="button secondary" href="#/resultados">Abrir resultados</a></>}
         </div>
       </form>
       <aside className="meeting-aside" aria-labelledby="guide-title">

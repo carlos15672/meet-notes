@@ -1,4 +1,5 @@
 export const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
+export const MAX_AUDIO_SECONDS = 45 * 60;
 export const AUDIO_ACCEPT = ".mp3,.wav,.m4a,.mp4";
 
 const AUDIO_TYPES = {
@@ -45,6 +46,18 @@ export function validateName(value) {
   if (name.length > 80) return "Usa un nombre de hasta 80 caracteres.";
 
   return "";
+}
+
+/** What is still missing before a meeting can be processed, in plain words. */
+export function missingForProcessing({ name, file, duration }) {
+  const missing = [];
+  if (validateName(name)) missing.push("escribe tu nombre");
+  if (!file) missing.push("elige el audio");
+  else if (validateAudio(file)) missing.push("elige un audio válido");
+  else if (duration > MAX_AUDIO_SECONDS) missing.push("elige un audio de hasta 45 minutos");
+  if (!missing.length) return "";
+  const text = missing.join(" y ");
+  return "Para continuar, " + text + ".";
 }
 
 export function formatBytes(bytes) {

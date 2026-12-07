@@ -26,26 +26,28 @@ Las combinaciones verificadas con la fórmula de luminancia relativa son aproxim
 
 ## Fitts, Hick y Jakob
 
-**Fitts.** Los botones principales tienen al menos 48 px de alto y un ancho mínimo de 48 px; los controles de una tarea permanecen juntos. En móvil, la navegación inferior acerca los tres destinos a la zona de interacción. Se evita requerir precisión fina para seleccionar el archivo mediante arrastre. La comodidad real y los recorridos del cursor deben medirse con participantes.
+**Fitts.** Los botones principales tienen al menos 48 px de alto y un ancho mínimo de 48 px; los controles de una tarea permanecen juntos. En móvil, la navegación inferior acerca los cuatro destinos a la zona de interacción. Se evita requerir precisión fina para seleccionar el archivo mediante arrastre. La comodidad real y los recorridos del cursor deben medirse con participantes.
 
-**Hick.** La navegación ofrece tres destinos: Nueva reunión, Resultados e Historial. El primer formulario pide nombre, título opcional y audio. Las opciones avanzadas no interrumpen ese recorrido. La evidencia aparece en desplegables y las decisiones sobre asignaciones dudosas se posponen hasta «Por confirmar».
+**Hick.** La navegación ofrece cuatro destinos: Nueva reunión, En vivo, Resultados e Historial. El primer formulario pide nombre, título opcional y audio. Las opciones avanzadas no interrumpen ese recorrido. La evidencia aparece en desplegables y las decisiones sobre asignaciones dudosas se posponen hasta «Por confirmar».
 
 **Jakob.** Se usan patrones familiares: formulario etiquetado, selector de archivo del sistema, pestañas, búsqueda, tarjetas y selectores de estado. Los botones expresan la acción que realizan. La persona puede reconocer los mecanismos sin aprender una navegación particular del proyecto.
 
 ## Diez heurísticas de Nielsen aplicadas
 
-| Heurística | Aplicación y alcance |
-| --- | --- |
-| 1. Visibilidad del estado | Etapas reales de transcripción y análisis; notas con «Cambios sin guardar», «Guardando», «Guardado» o error. |
-| 2. Correspondencia con el mundo real | «Mis pendientes», «Mis notas», «Es mi tarea» y fechas tal como fueron dichas, sin convertirlas en fechas inventadas. |
-| 3. Control y libertad | Cancelar un trabajo, cambiar el audio, confirmar o descartar propuestas y editar notas. |
-| 4. Consistencia y estándares | Controles equivalentes conservan nombre y aspecto; las pestañas siguen el comportamiento habitual de teclado. |
-| 5. Prevención de errores | Validación de archivos, bloqueo de envíos accidentales, confirmación de nombres ambiguos y control de versiones al guardar. |
-| 6. Reconocimiento antes que recuerdo | Archivo, reunión y evidencia permanecen consultables junto al resultado correspondiente. |
-| 7. Flexibilidad y eficiencia | Mouse o teclado, nombre recordado, guardado automático y acceso directo al historial. |
-| 8. Minimalismo | Textos directos, resumen breve, tres destinos principales y detalles secundarios desplegables. |
-| 9. Recuperación de errores | Borradores conservados, reintento del análisis sin repetir un audio ya transcrito y revisión explícita de conflictos de notas. |
-| 10. Ayuda y documentación | Formatos y límites junto al audio, explicación de «Por confirmar», mensajes junto a la acción y README de instalación. |
+La tabla resume cómo se aplica cada heurística en la aplicación web y en la ventana flotante de grabación en vivo. Se revisaron todas las vistas (Nueva reunión, En vivo, Resultados con sus tres pestañas, Historial), los diálogos y los tres estados de la ventana flotante (preparación, grabación y procesamiento).
+
+| Heurística | Aplicación web | Ventana flotante |
+| --- | --- | --- |
+| 1. Visibilidad del estado del sistema | Indicador real de conexión con el servicio local (se comprueba cada 10 s) y aviso cuando se pierde; procesamiento por pasos («Paso 2 de 3 · Transcribiendo el audio…»); duración del audio elegido; estado de cada nota («Cambios sin guardar», «Guardando…», «Guardado»); confirmación visible al guardar el nombre de un hablante o resolver una propuesta; estado y duración de la última grabación en vivo. | Indicador «Grabando 00:00» / «En pausa 00:00»; título de la reunión en el encabezado; último fragmento transcrito; contador de momentos marcados; aviso cuando quedan 5 minutos del límite de 45; procesamiento en dos pasos; el aviso de «sin conexión» desaparece al recuperarse. |
+| 2. Correspondencia con el mundo real | «Mis pendientes», «Mis notas», «Es mi tarea»; fechas tal como fueron dichas; los tiempos se muestran como en un reproductor (02:05), no en segundos. | «Grabar», «En pausa», «Terminar y resumir» en lugar de «REC» o «captura loopback»; «Audio de la reunión» explica que es la salida de bocinas o audífonos. |
+| 3. Control y libertad del usuario | Cancelar el procesamiento o el análisis; cambiar o quitar el audio; volver atrás en la confirmación de una propuesta; limpiar la búsqueda (también con Esc); editar notas y nombres de hablantes. | Pausar y reanudar; **Descartar grabación** si se inició por error; minimizar sin detener la grabación; al cerrar se elige entre terminar, descartar o seguir grabando; «Nueva reunión» al terminar. |
+| 4. Consistencia y estándares | Un único diálogo de confirmación para acciones irreversibles; el mismo nombre para la misma acción («Abrir resultados», «Reintentar», «Subir una reunión»); la ruta superior es navegable; pestañas con flechas, Inicio y Fin. | Misma paleta, tipografía y estilo de botones que la web; etiquetas «obligatorio/opcional» como en el formulario web; diálogos con botones en español. |
+| 5. Prevención de errores | Validación de formato, tamaño y duración (45 min) antes de subir el audio; el botón de procesar indica qué falta; confirmación antes de eliminar una reunión, descartar una grabación fallida, descartar una propuesta o cancelar un procesamiento largo; control de versiones de las notas. | Nombre y dispositivos obligatorios antes de grabar; confirmación antes de terminar (no se puede reanudar) y antes de descartar; acciones bloqueadas mientras se completa la anterior. |
+| 6. Reconocimiento antes que recuerdo | Nombre recordado; título de la reunión en la pestaña del navegador y en la ruta; cita y minuto de cada tarea, con **Ver en la transcripción**; reunión, archivo y destinatario junto al resultado. | Recuerda el nombre y los últimos dispositivos usados; muestra para quién se buscan los pendientes y el título de la reunión mientras graba. |
+| 7. Flexibilidad y eficiencia | Mouse o teclado; guardado automático; Enter para buscar o guardar un nombre; acceso directo al historial; la página se actualiza sola al volver la conexión. | Enter inicia la grabación; atajos Alt+P (pausar), Alt+M (marcar), Alt+T (terminar); al empezar a grabar el foco queda en «Marcar momento». |
+| 8. Diseño estético y minimalista | Textos directos; detalles secundarios desplegables; se eliminaron mensajes repetidos (nota de guardado al pie de los pendientes, estado local estático). | Tres estados compactos que ajustan su altura; la información secundaria va en descripciones emergentes. |
+| 9. Ayudar a reconocer, diagnosticar y recuperarse de errores | Los errores dicen qué pasó y qué hacer («abre Iniciar-meet-notes.cmd», «tu texto sigue aquí; pulsa Reintentar guardado»); se muestra por qué se interrumpió una grabación y se ofrece reintentar o descartar; los datos del formulario se conservan tras un error o una cancelación. | Avisos de error con ícono y fondo, no solo color; **Actualizar dispositivos / Reintentar** si el servicio no respondía; «Reintentar procesamiento» para grabaciones interrumpidas. |
+| 10. Ayuda y documentación | Pasos numerados en En vivo; formatos y límites junto al audio; explicación de «Por confirmar» y de la identificación de hablantes; README de instalación. | Descripción emergente en cada control, con su atajo; texto de ayuda bajo el nombre; aviso de que se puede cerrar la ventana mientras se procesa. |
 
 La tabla describe mecanismos implementados, no resultados de una prueba de usabilidad. Las heurísticas son criterios para revisar el diseño; no garantizan por sí solas una experiencia satisfactoria.
 
@@ -67,7 +69,7 @@ Para evaluar que una persona que utiliza únicamente la mano izquierda (caso de 
 | **Prueba 2:** Consultar el resumen | Al concluir el procesamiento, la vista **Resultados** abre directamente en la pestaña **Resumen**. | 0–1 clics | < 15 s | Tiempo (s) para localizar acuerdo/tema principal, clics, completada (Sí/No). |
 | **Prueba 3:** Localizar los pendientes personales | Pulsar la pestaña **Mis pendientes** (o usar flecha derecha del teclado desde **Resumen**). | 1 clic (o 1 tecla) | < 10 s | Tiempo (s), clics, errores de navegación, completada (Sí/No). |
 | **Prueba 4:** Agregar una nota | Hacer clic en el campo «Mis notas» de la tarea y escribir. El guardado automático se ejecuta a los 800 ms (o 1 clic en «Guardar ahora»). | 1 clic + escritura | < 20 s | Tiempo (s), clics, uso de autoguardado vs. botón manual, completada (Sí/No). |
-| **Prueba 5:** Guardar y recuperar la información | Recargar la página o ir a **Historial** → «Abrir reunión» y verificar la nota y el estado en **Mis pendientes**. | 1–2 clics | < 15 s | Tiempo (s), clics, errores, satisfacción general (escala 1–5). |
+| **Prueba 5:** Guardar y recuperar la información | Recargar la página o ir a **Historial** → «Abrir resultados» y verificar la nota y el estado en **Mis pendientes**. | 1–2 clics | < 15 s | Tiempo (s), clics, errores, satisfacción general (escala 1–5). |
 
 ### Plantilla de registro para sesiones con participantes (uso con mano izquierda)
 

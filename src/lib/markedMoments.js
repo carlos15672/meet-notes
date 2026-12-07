@@ -15,3 +15,16 @@ export function markedMoments(marks = [], segments = [], maxGapSeconds = 8) {
     return { ...mark, segmentIndex: distance <= maxGapSeconds ? index : -1 };
   });
 }
+
+/** Index of the segment that starts closest to a quoted second, or -1. */
+export function segmentStartingNear(segments = [], second, maxGapSeconds = 8) {
+  const target = Number(second);
+  if (!Number.isFinite(target)) return -1;
+  let index = -1;
+  let distance = Infinity;
+  segments.forEach((segment, candidate) => {
+    const gap = Math.abs(Number(segment.inicio) - target);
+    if (gap < distance) { distance = gap; index = candidate; }
+  });
+  return distance <= maxGapSeconds ? index : -1;
+}

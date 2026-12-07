@@ -45,3 +45,12 @@ for (const [name, input, invalid] of nameCases) {
     assert.equal(Boolean(validateName(input)), invalid);
   });
 }
+
+test("explica qué falta antes de procesar", async () => {
+  const { missingForProcessing } = await import("./validation.js");
+  const file = { name: "reunion.mp3", size: 2048, type: "audio/mpeg" };
+  assert.equal(missingForProcessing({ name: "", file: null }), "Para continuar, escribe tu nombre y elige el audio.");
+  assert.equal(missingForProcessing({ name: "Ana", file: null }), "Para continuar, elige el audio.");
+  assert.equal(missingForProcessing({ name: "Ana", file, duration: 46 * 60 }), "Para continuar, elige un audio de hasta 45 minutos.");
+  assert.equal(missingForProcessing({ name: "Ana", file, duration: 600 }), "");
+});

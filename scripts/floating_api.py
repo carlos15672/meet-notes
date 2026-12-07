@@ -53,6 +53,11 @@ def start(name, title, system_id=None, microphone_id=None):
         "system_device_id": system_id, "microphone_device_id": microphone_id}, timeout=15)
 
 
+def cancel(session_id):
+    """Discard a capture in progress without transcribing it."""
+    return request("POST", f"/api/en-vivo/sesiones/{session_id}/cancelar", timeout=15)
+
+
 def action(session_id, verb):
     if verb not in {"pausar", "reanudar", "marcar", "finalizar"}:
         raise ValueError("Acción desconocida.")

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -20,10 +20,12 @@ from schemas import ResultadoTranscripcion
 from runtime_revision import source_revision
 
 from whisper_service import (
+    DICTATION_MAX_BYTES,
     InvalidAudioError,
     ModelUnavailableError,
     TranscriptionBusyError,
     transcribir_audio,
+    transcribir_dictado,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -100,6 +102,24 @@ def comprobar_servidor():
         "estado": "ok",
         "servicio": "meet-notes",
     }
+
+
+@app.post("/api/dictado", summary="Transcribir una frase dictada para una nota")
+async def dictado(request: Request):
+    """Recibe PCM de 16 bits, mono y 16 kHz; cada frase se transcribe en esta computadora."""
+    body = await request.body()
+    if len(body) > DICTATION_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="La frase es demasiado larga. Haz pausas al dictar.")
+    try:
+        return {"texto": await run_in_threadpool(transcribir_dictado, body)}
+    except InvalidAudioError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except TranscriptionBusyError as exc:
+        raise HTTPException(status_code=409, detail="El reconocimiento de voz está ocupado con otra grabación. "
+                            "Espera unos segundos y vuelve a dictar.") from exc
+    except ModelUnavailableError as exc:
+        logger.exception("Fallo al cargar Whisper para el dictado.")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post(

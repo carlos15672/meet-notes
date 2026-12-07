@@ -81,6 +81,27 @@ def transcribir_audio(path: Path) -> dict:
             "duracion_segundos": round(duration, 2), "segmentos": segments, "modelo": model}
 
 
+DICTATION_SAMPLE_RATE = 16000
+DICTATION_MAX_SECONDS = 30
+DICTATION_MAX_BYTES = DICTATION_MAX_SECONDS * DICTATION_SAMPLE_RATE * 2
+# Whisper sometimes "hears" video credits in near-silence; they never belong in a note.
+_DICTATION_NOISE = ("amara.org", "subtítulos", "subtitulos", "suscríbete", "suscribete", "gracias por ver")
+
+
+def transcribir_dictado(pcm: bytes) -> str:
+    """Transcribe one spoken phrase sent as 16 kHz mono PCM16 (little endian)."""
+    import numpy as np
+    if not pcm:
+        raise InvalidAudioError("No llegó audio del micrófono.")
+    if len(pcm) % 2:
+        raise InvalidAudioError("El audio del micrófono llegó incompleto. Vuelve a intentarlo.")
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+    segments, _language, _model = transcribe_samples(samples)
+    kept = [item["texto"] for item in segments
+            if not any(noise in item["texto"].lower() for noise in _DICTATION_NOISE)]
+    return " ".join(kept).strip()
+
+
 def transcribe_samples(samples):
     """Transcribe 16 kHz mono samples; reusable by file and live sessions."""
     global _model, _model_label

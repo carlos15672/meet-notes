@@ -15,15 +15,21 @@ iniciados antes de abrirla.
 1. Inicia el proyecto con `npm.cmd start` y entra en **En vivo**.
 2. Pulsa **Abrir ventana flotante**. Escribe el nombre con el que te mencionan,
    agrega un título si quieres y elige la salida de audio y el micrófono.
-3. Pulsa **Iniciar escucha**. La ventana muestra la duración, el último fragmento
-   transcrito y los controles **Pausar**, **Marcar momento** y **Terminar y resumir**.
-4. Pulsa **Terminar y resumir**. En cuanto se guarde la transcripción, la página
+3. Pulsa **Iniciar grabación** (o Enter). La ventana muestra «Grabando» con la duración,
+   el último fragmento transcrito, cuántos momentos marcaste y los controles **Pausar**
+   (Alt+P), **Marcar momento** (Alt+M) y **Terminar y resumir** (Alt+T). Cinco minutos
+   antes del límite de 45 minutos avisa cuánto tiempo queda.
+4. Pulsa **Terminar y resumir** y confirma. En cuanto se guarde la transcripción, la página
    **En vivo** pasará automáticamente a **Resultados** mientras termina el análisis.
    La ventana también conserva el botón **Abrir resultados** y la reunión aparece
-   en Historial. Si cierras la ventana durante una captura, te pedirá terminarla primero.
+   en Historial. Si cierras la ventana durante una grabación, te pregunta si quieres
+   terminarla y resumirla, descartarla o seguir grabando.
 
-La ventana ajusta su altura al contenido de cada etapa para ocupar menos espacio;
-puedes moverla arrastrando su encabezado.
+Si iniciaste una grabación por error, pulsa **Descartar grabación** y confirma: se borra
+el audio sin generar resumen. La ventana recuerda tu nombre y los últimos dispositivos
+usados; **Actualizar dispositivos** vuelve a buscarlos (por ejemplo, si conectaste
+audífonos o si el servicio no respondía). Puedes minimizarla sin detener la grabación,
+moverla arrastrando su encabezado, y ajusta su altura al contenido de cada etapa.
 
 Las marcas aparecen en **Resultados → Transcripción** con su minuto y el fragmento
 de texto cercano. Pulsa **Ver fragmento** para ir a ese punto de la transcripción.
@@ -47,7 +53,8 @@ Los mismos controles están disponibles en `http://127.0.0.1:8000/docs`:
 3. Consulta `GET /api/en-vivo/sesiones/{id}` para ver la duración y los segmentos
    provisionales. Whisper analiza ventanas de unos 12 segundos mientras las dos pistas se
    siguen grabando.
-4. Usa `POST /api/en-vivo/sesiones/{id}/pausar`, `/reanudar` o `/marcar`.
+4. Usa `POST /api/en-vivo/sesiones/{id}/pausar`, `/reanudar` o `/marcar`. Para descartar
+   una grabación en curso o en pausa sin transcribirla, usa `/cancelar`.
 5. Usa `POST /api/en-vivo/sesiones/{id}/finalizar`. Consulta el estado hasta que
    sea `lista`; la reunión aparece en Historial y `meeting_id` permite consultarla por API. La vista previa
    transcribe la mezcla; al terminar se transcriben las dos pistas por separado y después se ejecuta el análisis con Qwen.

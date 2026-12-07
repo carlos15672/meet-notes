@@ -13,3 +13,12 @@ test("muestra una marca en silencio sin atribuirle texto lejano", () => {
   assert.equal(moments[0].segmentIndex, -1);
   assert.equal(markedMoments([{ second: 7 }], [{ inicio: 1, fin: 4 }])[0].segmentIndex, 0);
 });
+
+test("una cita lleva al fragmento que empieza en su segundo, no al que termina ahí", async () => {
+  const { segmentStartingNear } = await import("./markedMoments.js");
+  const segments = [{ inicio: 5, fin: 9 }, { inicio: 9, fin: 17 }, { inicio: 17, fin: 23 }];
+  assert.equal(segmentStartingNear(segments, 9), 1);
+  assert.equal(segmentStartingNear(segments, 17.2), 2);
+  assert.equal(segmentStartingNear(segments, 60), -1);
+  assert.equal(segmentStartingNear(segments, undefined), -1);
+});

@@ -14,3 +14,10 @@ test("no redirige por una captura antigua ni por otra sesión", () => {
   assert.equal(liveHandoff([{ id: "vieja", status: "lista", meeting_id: "otra" }], null).meetingId, null);
   assert.equal(liveHandoff([{ id: "otra", status: "lista", meeting_id: "otra" }], "actual").meetingId, null);
 });
+
+test("sigue la nueva captura cuando la anterior se descartó", () => {
+  const next = liveHandoff([{ id: "nueva", status: "capturando" }], "descartada");
+  assert.equal(next.trackedId, "nueva");
+  const saved = liveHandoff([{ id: "nueva", status: "lista", meeting_id: "reunion" }], next.trackedId);
+  assert.equal(saved.meetingId, "reunion");
+});

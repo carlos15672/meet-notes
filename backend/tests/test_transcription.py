@@ -103,3 +103,43 @@ class TranscriptionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class FakeRequest:
+    def __init__(self, data):
+        self.data = data
+
+    async def body(self):
+        return self.data
+
+
+def dictate(data):
+    try:
+        with patch.object(main, "run_in_threadpool", inline_worker):
+            return 200, finish(main.dictado(FakeRequest(data)))
+    except HTTPException as error:
+        return error.status_code, {"detail": error.detail}
+
+
+class DictationTests(unittest.TestCase):
+    def test_frase_dictada_se_convierte_en_texto_sin_creditos_inventados(self):
+        segments = [{"inicio": 0, "fin": 1, "texto": "Llevar el reporte impreso."},
+                    {"inicio": 1, "fin": 2, "texto": "Subtítulos realizados por la comunidad de Amara.org"}]
+        with patch("whisper_service.transcribe_samples", return_value=(segments, "es", "small")) as model:
+            status, body = dictate(b"\x00\x10" * 16000)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["texto"], "Llevar el reporte impreso.")
+        samples = model.call_args.args[0]
+        self.assertEqual(len(samples), 16000)
+        self.assertAlmostEqual(float(samples[0]), 4096 / 32768)
+
+    def test_audio_vacio_incompleto_o_largo(self):
+        self.assertEqual(dictate(b"")[0], 422)
+        self.assertEqual(dictate(b"\x00\x00\x00")[0], 422)
+        self.assertEqual(dictate(b"\x00" * (main.DICTATION_MAX_BYTES + 2))[0], 413)
+
+    def test_whisper_ocupado(self):
+        with patch("whisper_service.transcribe_samples", side_effect=main.TranscriptionBusyError("ocupado")):
+            status, body = dictate(b"\x00\x00" * 100)
+        self.assertEqual(status, 409)
+        self.assertIn("Espera unos segundos", body["detail"])

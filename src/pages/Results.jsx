@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Bookmark, Copy, FileText, ListTodo, RefreshCw, Sparkles } from "lucide-react";
 import { EmptyState, PageHeading } from "../components/UI.jsx";
-import { markedMoments } from "../lib/markedMoments.js";
+import { markedMoments, segmentStartingNear } from "../lib/markedMoments.js";
+import { formatClock as timestamp } from "../lib/time.js";
 import ProposalCard from "../components/ProposalCard.jsx";
 import TaskCard from "../components/TaskCard.jsx";
 import { nameSpeaker } from "../services/api.js";
@@ -11,10 +12,6 @@ const sections = [
   { id: "tasks", label: "Mis pendientes", icon: ListTodo },
   { id: "transcript", label: "Transcripción", icon: FileText },
 ];
-function timestamp(seconds) {
-  const value = Math.floor(seconds);
-  return String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0");
-}
 export default function Results({ meeting, loading, loadError, onRefresh, onRetry, noteDrafts, onNoteChange, onSaveTask, saveStates = {}, onResolve, onCancel }) {
   const [active, setActive] = useState(0);
   const [copyMessage, setCopyMessage] = useState("");
@@ -22,11 +19,14 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   const [actionError, setActionError] = useState("");
   const [speakerNames, setSpeakerNames] = useState({});
   const [savingSpeaker, setSavingSpeaker] = useState("");
+  const [speakerNotice, setSpeakerNotice] = useState("");
+  const [taskNotice, setTaskNotice] = useState("");
   const touched = useRef(false);
   const tabs = useRef([]);
   const textRef = useRef(null);
   const segmentsDetails = useRef(null);
   const segmentItems = useRef([]);
+  const taskNoticeRef = useRef(null);
   const prefix = useId();
   const ready = meeting?.analysis_status === "listo";
   const analyzing = meeting?.analysis_status === "procesando";
@@ -40,8 +40,11 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   async function saveSpeaker(speaker) {
     const nombre = (speakerNames[speaker.id] ?? speaker.nombre ?? "").trim();
     if (!nombre) { setActionError("Escribe el nombre del hablante antes de guardar."); return; }
-    setSavingSpeaker(speaker.id); setActionError("");
-    try { await nameSpeaker(meeting.id, speaker.id, nombre); await onRefresh(); }
+    setSavingSpeaker(speaker.id); setActionError(""); setSpeakerNotice("");
+    try {
+      await nameSpeaker(meeting.id, speaker.id, nombre); await onRefresh();
+      setSpeakerNotice(`Nombre guardado: ${nombre}. La transcripción ya lo muestra.`);
+    }
     catch (error) { setActionError(error.message); }
     finally { setSavingSpeaker(""); }
   }
@@ -50,8 +53,20 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
     setCopyMessage("");
   }, [meeting?.id, ready]);
   function choose(index) { touched.current = true; setActive(index); }
+  async function resolveProposal(proposal, data) {
+    setTaskNotice("");
+    await onResolve(proposal, data);
+    setTaskNotice(data.decision === "confirmar" ? `Se agregó «${proposal.descripcion}» a tus pendientes.` : "Propuesta descartada. Ya no aparecerá en esta lista.");
+    // The resolved card disappears; keep keyboard focus on its outcome.
+    requestAnimationFrame(() => taskNoticeRef.current?.focus());
+  }
+  function showInTranscript(second) {
+    const index = segmentStartingNear(meeting.segmentos, second);
+    choose(2);
+    jumpToSegment(index);
+  }
   function jumpToSegment(index) {
-    if (index < 0) return;
+    if (index < 0 || !segmentsDetails.current) return;
     segmentsDetails.current.open = true;
     requestAnimationFrame(() => {
       segmentItems.current[index]?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -83,8 +98,8 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   if (!meeting) return <>
     <PageHeading eyebrow="RESULTADOS" title="No hay una reunión abierta">Elige una reunión del historial o sube una grabación.</PageHeading>
     {loading ? <p role="status" className="integration-notice">Recuperando tu reunión…</p>
-      : loadError ? <div className="error-message" role="alert"><p>{loadError}</p><button className="button secondary" disabled={retrying} onClick={() => action(onRefresh)}>Volver a intentar</button><a className="button secondary" href="#/historial">Abrir historial</a></div>
-      : <div className="card"><EmptyState icon={FileText} title="Aún no hay una reunión seleccionada" action={<a href="#/nueva" className="button primary">Preparar una reunión</a>}><p>Procesa una grabación o abre una reunión desde el historial.</p></EmptyState></div>}
+      : loadError ? <div className="error-message" role="alert"><p>{loadError}</p><button className="button secondary" disabled={retrying} onClick={() => action(onRefresh)}>Reintentar</button><a className="button secondary" href="#/historial">Abrir historial</a></div>
+      : <div className="card"><EmptyState icon={FileText} title="Aún no hay una reunión seleccionada" action={<a href="#/nueva" className="button primary">Subir una reunión</a>}><p>Procesa una grabación o abre una reunión desde el historial.</p></EmptyState></div>}
     {actionError && <p className="error-message" role="alert">{actionError}</p>}
   </>;
 
@@ -102,7 +117,7 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
       <span>{moments.length} {moments.length === 1 ? "momento marcado" : "momentos marcados"} durante la captura.</span>
       <button type="button" className="text-link" onClick={() => { choose(2); tabs.current[2]?.focus(); }}>Ver en la transcripción</button>
     </div>}
-    {(loadError || actionError) && <div className="error-message" role="alert"><p>{loadError || actionError}</p><button className="button secondary" disabled={retrying} onClick={() => action(onRefresh)}>Actualizar resultados</button></div>}
+    {(loadError || actionError) && <div className="error-message" role="alert"><p>{loadError || actionError}</p><button className="button secondary" disabled={retrying} onClick={() => action(onRefresh)}>Reintentar</button></div>}
     {analyzing && <div className="analysis-progress" role="status">
       <Sparkles size={20} aria-hidden="true" /><div><p>Analizando la conversación…</p>
         <p className="help">Estamos preparando el resumen y tus tareas. Puedes consultar la transcripción mientras tanto.</p>
@@ -132,6 +147,7 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
             <p className="help">Tu micrófono se identifica por su pista. Confirma un nombre remoto solo si reconoces quién habló; el audio temporal no se conserva.</p>
             {meeting.estado_hablantes === "modelo_no_instalado" && <p className="help">Falta instalar el modelo local para distinguir voces remotas.</p>}
             {meeting.estado_hablantes === "error" && <p className="help">No se pudieron distinguir las voces remotas en esta captura.</p>}
+            {speakerNotice && <p className="success-notice" role="status">{speakerNotice}</p>}
             <div className="speaker-list">{speakers.map(speaker => <div className="speaker-row" key={speaker.id}>
               <span>{speakerLabel(speaker.id)}{speaker.origen === "microfono" ? " · micrófono" : " · audio de la reunión"}</span>
               {speaker.origen === "sistema" && <form onSubmit={event => { event.preventDefault(); saveSpeaker(speaker); }}>
@@ -171,15 +187,16 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
         </div> : <div className="tasks-content">
           <div className="transcript-heading"><div><h2>Mis pendientes</h2><p className="help">Para {meeting.userName}{meeting.pendientes.length > 0 && <> · {meeting.pendientes.filter(task => task.estado === "completado").length} de {meeting.pendientes.length} tareas completadas</>}</p></div></div>
           {meeting.advertencias.map((warning, i) => <p className="help" key={i}>{warning}</p>)}
-          {meeting.pendientes.length ? meeting.pendientes.map(task => <TaskCard key={task.id} task={task} draft={noteDrafts[task.id]} saveState={saveStates[task.id]} onChange={onNoteChange} onSave={onSaveTask} />)
+          {taskNotice && <p className="success-notice" role="status" tabIndex={-1} ref={taskNoticeRef}>{taskNotice}</p>}
+          {meeting.pendientes.length ? meeting.pendientes.map(task => <TaskCard key={task.id} task={task} draft={noteDrafts[task.id]} saveState={saveStates[task.id]} onChange={onNoteChange} onSave={onSaveTask}
+            onShowInTranscript={meeting.segmentos.length ? showInTranscript : undefined} />)
             : <EmptyState icon={ListTodo} title={"No hay tareas para " + meeting.userName}><p>No encontramos tareas asignadas a ese nombre. Revisa que coincida con el que se usa en el audio.</p></EmptyState>}
           {meeting.por_confirmar?.length > 0 && <section className="proposals-section" aria-labelledby={prefix + "-review"}>
             <h2 id={prefix + "-review"}>Por confirmar ({meeting.por_confirmar.length})</h2><p className="help">Estas propuestas todavía no cuentan como tus tareas. Revisa la cita antes de confirmarlas.</p>
-            {meeting.por_confirmar.map(proposal => <ProposalCard key={proposal.id} proposal={proposal} onResolve={onResolve} />)}
+            {meeting.por_confirmar.map(proposal => <ProposalCard key={proposal.id} proposal={proposal} onResolve={resolveProposal} />)}
           </section>}
         </div>}
       </div>)}
     </section>
-    {active === 1 && meeting.pendientes.length > 0 && <p className="session-note">Las notas y los estados se guardan automáticamente. Si aparece un error, tu borrador se conserva para reintentarlo.</p>}
   </>;
 }

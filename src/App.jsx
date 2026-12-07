@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, HardDrive, History, LayoutList, NotebookPen, Plus, Radio } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleStop, HardDrive, History, LayoutList, NotebookPen, Plus, Radio } from "lucide-react";
 import { EmptyState } from "./components/UI.jsx";
+import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import NewMeeting from "./pages/NewMeeting.jsx";
 import Results from "./pages/Results.jsx";
 import MeetingHistory from "./pages/MeetingHistory.jsx";
 import LiveMeeting from "./pages/LiveMeeting.jsx";
-import { analyzeMeeting, createReviewedMeeting, getMeeting, deleteMeeting, updateTask, startJob, getJob, cancelJob, cancelAnalysis, resolveProposal } from "./services/api.js";
+import { analyzeMeeting, checkHealth, createReviewedMeeting, getMeeting, deleteMeeting, updateTask, startJob, getJob, cancelJob, cancelAnalysis, resolveProposal } from "./services/api.js";
 
 import { createNoteSaver } from "./lib/noteSaving.js";
 import { prepareTranscriptReview } from "./lib/transcriptReview.js";
 
+const phases = {
+  subiendo: "Paso 1 de 3 · Subiendo el audio…",
+  recibido: "Paso 1 de 3 · Audio recibido…",
+  transcribiendo: "Paso 2 de 3 · Transcribiendo el audio…",
+  analizando: "Paso 3 de 3 · Preparando el resumen y las tareas…",
+};
 const navigation = [
   { path: "/nueva", label: "Nueva reunión", icon: Plus },
   { path: "/en-vivo", label: "En vivo", icon: Radio },
@@ -31,6 +38,9 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [noteDrafts, setNoteDrafts] = useState({});
   const [historyVersion, setHistoryVersion] = useState(0);
+  const [online, setOnline] = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const mainRef = useRef(null);
   const previousRoute = useRef(route);
   const busy = useRef(false);
@@ -67,7 +77,29 @@ export default function App() {
     return () => window.removeEventListener("hashchange", update);
   }, []);
   useEffect(() => {
-    document.title = (current?.label || "Página no encontrada") + " · meet-notes";
+    let timer; const controller = new AbortController();
+    async function check() {
+      try { await checkHealth(controller.signal); setOnline(true); }
+      catch (error) { if (error.name !== "AbortError") setOnline(false); }
+      if (!controller.signal.aborted) timer = window.setTimeout(check, 10000);
+    }
+    void check();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, []);
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (online === false) { wasOffline.current = true; return; }
+    if (!online || !wasOffline.current) return;
+    // The connection is back: reload what failed instead of asking for a manual retry.
+    wasOffline.current = false;
+    setHistoryVersion(value => value + 1);
+    if (loadError && selectedId) refreshMeeting().catch(() => {});
+  }, [online]);
+  useEffect(() => {
+    const page = current?.label || "Página no encontrada";
+    document.title = (route === "/resultados" && meeting?.title ? meeting.title + " · " + page : page) + " · meet-notes";
+  }, [route, current?.label, meeting?.title]);
+  useEffect(() => {
     if (previousRoute.current !== route) { mainRef.current?.focus(); previousRoute.current = route; }
   }, [route, current?.label]);
   useEffect(() => {
@@ -152,7 +184,6 @@ export default function App() {
       if (job.meeting_id && (job.meeting_id !== loadedId || job.status !== "procesando")) {
         try { await selectSavedMeeting(job.meeting_id); loadedId = job.meeting_id; } catch { /* Retry while the job is available. */ }
       }
-      const phases = { recibido: "Audio recibido…", transcribiendo: "Transcribiendo el audio…", analizando: "Preparando el resumen y las tareas…" };
       if (job.status !== "procesando") {
         writeStorage("meet-notes-active-job", ""); activeJob.current = "";
         setProcessing({ status: job.status === "listo" ? "success" : job.status === "cancelado" ? "cancelled" : "error", phase: "", error: job.error || "" });
@@ -168,7 +199,7 @@ export default function App() {
     const id = crypto.randomUUID(); activeJob.current = id;
     writeStorage("meet-notes-active-job", id);
     uploadController.current = new AbortController();
-    setProcessing({ status: "processing", phase: "Subiendo el audio…", error: "" });
+    setProcessing({ status: "processing", phase: phases.subiendo, error: "" });
     try {
       const job = await startJob({ id, name: draft.name.trim(), title: draft.title.trim(), file: draft.file }, uploadController.current.signal);
       await monitorJob(id, job);
@@ -191,6 +222,10 @@ export default function App() {
       const job = await cancelJob(activeJob.current);
       if (job.status === "cancelado") { cancelRequested.current = true; uploadController.current?.abort(); }
     } catch (error) { setProcessing(old => ({ ...old, error: "No se pudo confirmar la cancelación. " + error.message })); }
+  }
+  async function confirmCancelJob() {
+    setCancelling(true);
+    try { await cancelCurrentJob(); } finally { setCancelling(false); setConfirmCancel(false); }
   }
   async function cancelMeetingAnalysis(id) {
     const saved = await cancelAnalysis(id);
@@ -242,22 +277,29 @@ export default function App() {
         <nav aria-label="Navegación principal" className="main-nav">{navigation.map(({ path, label, icon: Icon }) => (
           <a key={path} href={"#" + path} className="nav-link" aria-current={route === path ? "page" : undefined}><Icon size={21} aria-hidden="true" /><span>{label}</span></a>
         ))}</nav>
-        <div className="sidebar-note"><HardDrive size={19} aria-hidden="true" /><div><strong>Guardado local</strong><p>Tus reuniones quedan en esta computadora.</p></div></div>
+        <div className="sidebar-note"><HardDrive size={19} aria-hidden="true" /><div><strong>Guardado local</strong><p>Tus reuniones se procesan y guardan solo en esta computadora.</p></div></div>
       </aside>
       <div className="workspace">
-        <header className="topbar"><div className="breadcrumb"><span>Reuniones</span><ChevronRight size={14} aria-hidden="true" /><span>{current?.label || "Página no encontrada"}</span></div><span className="local-status"><span aria-hidden="true" />En esta computadora</span></header>
+        <header className="topbar">
+          <nav className="breadcrumb" aria-label="Ubicación"><a href="#/historial">Reuniones</a><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">{current?.label || "Página no encontrada"}{route === "/resultados" && meeting?.title ? <span className="breadcrumb-detail"> · {meeting.title}</span> : null}</span></nav>
+          <span className={"local-status" + (online === false ? " offline" : "")} role="status"><span aria-hidden="true" />{online === false ? "Sin conexión con el servicio local" : online ? "Servicio local activo" : "Comprobando conexión…"}</span>
+        </header>
         <main id="contenido" className="main" ref={mainRef} tabIndex={-1}>
-          {processing.status === "processing" && route !== "/nueva" && (route !== "/resultados" || meeting?.analysis_status !== "procesando") && <div className="integration-notice"><p role="status">{processing.phase}</p><button className="button secondary" onClick={cancelCurrentJob}>Cancelar procesamiento</button></div>}
+          {online === false && <div className="error-message offline-banner" role="alert"><p><strong>No hay conexión con meet-notes.</strong> Si cerraste la ventana del servidor, abre <strong>Iniciar-meet-notes.cmd</strong>. Tus notas sin guardar se conservan en este navegador; cuando vuelva la conexión, pulsa «Reintentar guardado» en cada una.</p></div>}
+          {processing.status === "processing" && route !== "/nueva" && (route !== "/resultados" || meeting?.analysis_status !== "procesando") && <div className="integration-notice"><p role="status">{processing.phase}</p><a className="text-link" href="#/nueva">Ver avance</a><button className="button secondary" onClick={() => setConfirmCancel(true)}>Cancelar procesamiento</button></div>}
           {processing.status === "error" && route !== "/nueva" && <p className="error-message" role="alert">{processing.error} <a href="#/nueva" className="recovery-link">Volver al formulario</a></p>}
-          {route === "/nueva" && <NewMeeting draft={draft} onChange={updateDraft} onProcess={processMeeting} processing={processing} onCancel={cancelCurrentJob} />}
+          {route === "/nueva" && <NewMeeting draft={draft} onChange={updateDraft} onProcess={processMeeting} processing={processing} onCancel={() => setConfirmCancel(true)} />}
           {route === "/en-vivo" && <LiveMeeting />}
           {route === "/resultados" && <Results key={selectedId || "empty"} meeting={meeting} loading={loading} loadError={loadError}
             onRefresh={refreshMeeting} onRetry={retryAnalysis} onReview={reviewTranscript} onCancel={cancelMeetingAnalysis} onResolve={resolveCandidate} saveStates={saveStates} noteDrafts={noteDrafts} onNoteChange={changeNote} onSaveTask={saveTask} />}
           {route === "/historial" && <MeetingHistory onOpen={openMeeting} onDelete={removeMeeting} version={historyVersion} />}
           {!current && <div className="card"><EmptyState title="No encontramos esta página" action={<a href="#/nueva" className="button secondary"><ArrowLeft size={18} aria-hidden="true" />Volver a Nueva reunión</a>}><p>Puedes continuar desde el formulario principal.</p></EmptyState></div>}
         </main>
-        
       </div>
+      {confirmCancel && <ConfirmDialog title="¿Cancelar el procesamiento?" icon={CircleStop} confirmLabel="Cancelar procesamiento" busyLabel="Cancelando…"
+        cancelLabel="Seguir procesando" busy={cancelling} onCancel={() => { if (!cancelling) setConfirmCancel(false); }} onConfirm={confirmCancelJob}>
+        Se detendrá el trabajo en curso. Si la transcripción no había terminado, tendrás que volver a procesar el audio.
+      </ConfirmDialog>}
     </div>
   );
 }
