@@ -32,6 +32,7 @@ export async function transcribeAudio(file) {
   return data;
 }
 export const checkHealth = signal => request("/api/salud", { signal });
+export const listTasks = signal => request("/api/pendientes", { signal });
 export const transcribeDictation = (pcm, signal) => request("/api/dictado", {
   method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: pcm, signal });
 export const createMeeting = data => request("/api/reuniones", jsonOptions("POST", data));

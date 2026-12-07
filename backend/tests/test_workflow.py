@@ -90,6 +90,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(first["id"], second["id"])
         self.assertEqual(database.list_meetings()["total"], 1)
 
+    def test_calendar_lists_tasks_of_all_meetings_with_their_meeting(self):
+        self.assertEqual(self.request("GET", "/api/pendientes"), (200, {"items": []}))
+        meeting = self.complete()
+        status, result = self.request("GET", "/api/pendientes")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["items"]), 1)
+        item = result["items"][0]
+        self.assertEqual(item["fecha_limite"], "el viernes")
+        self.assertEqual(item["meeting_id"], meeting["id"])
+        self.assertEqual(item["meeting_title"], "Planeación semanal")
+        self.assertEqual(item["meeting_created_at"], meeting["created_at"])
+        self.assertEqual(item["estado"], "pendiente")
+        self.assertEqual(self.request("DELETE", f"/api/reuniones/{meeting['id']}")[0], 200)
+        self.assertEqual(self.request("GET", "/api/pendientes")[1]["items"], [])
+
     def test_notes_and_status_survive_new_database_connections(self):
         meeting = self.complete()
         task = meeting["pendientes"][0]

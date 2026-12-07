@@ -2,9 +2,10 @@ import { useId } from "react";
 import { Save } from "lucide-react";
 import { formatClock } from "../lib/time.js";
 import { appendDictation } from "../lib/dictation.js";
+import { describeDeadline, formatDeadline } from "../lib/deadlines.js";
 import VoiceNote from "./VoiceNote.jsx";
 
-export default function TaskCard({ task, draft, saveState = {}, onChange, onSave, onShowInTranscript }) {
+export default function TaskCard({ task, meetingDate, draft, saveState = {}, onChange, onSave, onShowInTranscript }) {
   const prefix = useId();
   const note = draft ?? task.nota;
   const conflict = saveState.status === "conflicto";
@@ -12,9 +13,15 @@ export default function TaskCard({ task, draft, saveState = {}, onChange, onSave
   const statusLabels = { pendiente: "Pendiente", en_curso: "En curso", completado: "Completado" };
   const labels = { pendiente: "Cambios sin guardar", guardando: "Guardando…", guardado: "Guardado", error: "No se pudo guardar", conflicto: "Hay otra versión guardada" };
   const quotes = task.evidencias?.length ? task.evidencias : [{ texto: task.evidencia, inicio: task.inicio, fin: task.fin }];
+  const deadline = describeDeadline(task.fecha_limite, meetingDate, task.estado === "completado");
+  const fullDate = deadline.date?.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const statusClass = { pendiente: " task-pending", en_curso: " task-progress", completado: " task-complete" }[task.estado] || "";
   return <article className={"task-card" + statusClass}>
-    <div className="task-heading"><h3>{task.descripcion}</h3><span className="badge">{task.fecha_limite || "Sin fecha"}</span></div>
+    <div className="task-heading"><h3>{task.descripcion}</h3>{task.fecha_limite
+      ? <span className={"badge deadline deadline-" + deadline.status} title={fullDate ? `Dicho en la reunión: «${task.fecha_limite}». Calculado desde el día de la reunión: ${fullDate}.` : `Dicho en la reunión: «${task.fecha_limite}».`}>
+        {task.fecha_limite}{deadline.date && <> · <time dateTime={deadline.date.toLocaleDateString("sv-SE")}>{formatDeadline(deadline.date)}</time></>}
+        {deadline.label && <strong> · {deadline.label}</strong>}</span>
+      : <span className="badge">Sin fecha</span>}</div>
     <p className="help">Responsable: {task.responsable}{task.origen === "usuario" && " · Confirmada por ti"}</p>
     <div className="task-status"><label htmlFor={prefix + "-status"}>Estado</label>
       <select id={prefix + "-status"} value={task.estado} disabled={saving || conflict} onChange={event => onSave(task, { estado: event.target.value })}>

@@ -3,6 +3,7 @@ import { Bookmark, Copy, FileText, ListTodo, RefreshCw, Sparkles } from "lucide-
 import { EmptyState, PageHeading } from "../components/UI.jsx";
 import { markedMoments, segmentStartingNear } from "../lib/markedMoments.js";
 import { formatClock as timestamp } from "../lib/time.js";
+import { describeDeadline } from "../lib/deadlines.js";
 import ProposalCard from "../components/ProposalCard.jsx";
 import TaskCard from "../components/TaskCard.jsx";
 import { nameSpeaker } from "../services/api.js";
@@ -32,6 +33,8 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
   const analyzing = meeting?.analysis_status === "procesando";
   const moments = markedMoments(meeting?.marcas, meeting?.segmentos);
   const speakers = meeting?.hablantes || [];
+  const overdue = (meeting?.pendientes || []).filter(task =>
+    describeDeadline(task.fecha_limite, meeting.created_at, task.estado === "completado").status === "overdue").length;
   function speakerLabel(id) {
     if (!id) return "Voz sin identificar";
     const speaker = speakers.find(item => item.id === id);
@@ -185,10 +188,11 @@ export default function Results({ meeting, loading, loadError, onRefresh, onRetr
             </li>)}</ul> : <p className="muted">{({ temas: "No se pudieron identificar los temas de esta reunión.", acuerdos: "No se encontraron acuerdos explícitos." })[key]}</p>}
           </section>)}
         </div> : <div className="tasks-content">
-          <div className="transcript-heading"><div><h2>Mis pendientes</h2><p className="help">Para {meeting.userName}{meeting.pendientes.length > 0 && <> · {meeting.pendientes.filter(task => task.estado === "completado").length} de {meeting.pendientes.length} tareas completadas</>}</p></div></div>
+          <div className="transcript-heading"><div><h2>Mis pendientes</h2><p className="help">Para {meeting.userName}{meeting.pendientes.length > 0 && <> · {meeting.pendientes.filter(task => task.estado === "completado").length} de {meeting.pendientes.length} tareas completadas</>}
+            {overdue > 0 && <strong className="overdue-count"> · {overdue} {overdue === 1 ? "vencida" : "vencidas"}</strong>}</p></div></div>
           {meeting.advertencias.map((warning, i) => <p className="help" key={i}>{warning}</p>)}
           {taskNotice && <p className="success-notice" role="status" tabIndex={-1} ref={taskNoticeRef}>{taskNotice}</p>}
-          {meeting.pendientes.length ? meeting.pendientes.map(task => <TaskCard key={task.id} task={task} draft={noteDrafts[task.id]} saveState={saveStates[task.id]} onChange={onNoteChange} onSave={onSaveTask}
+          {meeting.pendientes.length ? meeting.pendientes.map(task => <TaskCard key={task.id} task={task} meetingDate={meeting.created_at} draft={noteDrafts[task.id]} saveState={saveStates[task.id]} onChange={onNoteChange} onSave={onSaveTask}
             onShowInTranscript={meeting.segmentos.length ? showInTranscript : undefined} />)
             : <EmptyState icon={ListTodo} title={"No hay tareas para " + meeting.userName}><p>No encontramos tareas asignadas a ese nombre. Revisa que coincida con el que se usa en el audio.</p></EmptyState>}
           {meeting.por_confirmar?.length > 0 && <section className="proposals-section" aria-labelledby={prefix + "-review"}>

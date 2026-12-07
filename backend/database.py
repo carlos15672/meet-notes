@@ -199,6 +199,16 @@ def list_meetings(query="", offset=0, limit=20):
     return {"items": [dict(row) for row in rows], "total": total, "offset": offset, "limit": limit}
 
 
+def list_tasks():
+    """Every task with the meeting it came from, for the calendar view."""
+    with connection() as conn:
+        rows = conn.execute("""SELECT t.id,t.meeting_id,t.descripcion,t.responsable,t.fecha_limite,t.estado,
+            t.origen,m.title AS meeting_title,m.user_name AS userName,m.created_at AS meeting_created_at
+            FROM tasks t JOIN meetings m ON m.id=t.meeting_id
+            ORDER BY m.created_at DESC,t.rowid""").fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
 def delete_meeting(meeting_id):
     """Delete one meeting and its contents atomically; never delete active work."""
     with connection() as conn:

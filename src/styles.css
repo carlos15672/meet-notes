@@ -290,6 +290,12 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
 .task-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .task-heading h3 { flex: 1 1 220px; line-height: 1.5; }
 .task-heading .badge { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+.deadline { display: inline-block; max-width: 100%; line-height: 1.4; text-align: right; }
+.deadline time { font-weight: 700; }
+.task-heading .deadline-today { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.task-heading .deadline-overdue { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+.task-heading .deadline-done { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+.overdue-count { color: #991b1b; font-weight: 650; }
 .task-status { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .task-status select { min-height: 50px; min-width: 180px; padding: 10px 16px; border: 1px solid var(--control-border); border-radius: 10px; font-size: .875rem; color: var(--text); background: white; }
 .task-evidence summary { cursor: pointer; min-height: 48px; display: list-item; padding: 12px 0; color: #1d4ed8; font-size: .8125rem; font-weight: 500; }
@@ -373,6 +379,82 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
 .danger:hover:not(:disabled) { background: #991b1b; }
 
 /* ==========================================================================
+   6b. Calendario de pendientes
+   ========================================================================== */
+.calendar-summary { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin: 0 0 20px; }
+.calendar-summary li { padding: 8px 14px; border: 1px solid var(--divider); border-radius: 999px; background: white; font-size: .875rem; color: var(--muted); }
+.calendar-summary strong { color: var(--text); font-size: 1rem; }
+.calendar-summary .tone-badge-overdue { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.calendar-summary .tone-badge-overdue strong { color: #991b1b; }
+.calendar-summary .tone-badge-today { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+.calendar-summary .tone-badge-today strong { color: #92400e; }
+.calendar-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 24px; align-items: start; }
+.calendar-card { padding: 20px; display: grid; gap: 14px; }
+.calendar-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.calendar-toolbar h2 { min-width: 170px; text-align: center; font-size: 1.15rem; }
+.calendar-toolbar h2::first-letter { text-transform: uppercase; }
+.calendar-today { min-height: 48px; }
+.calendar-filter { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; min-height: 48px; font-size: .875rem; font-weight: 550; cursor: pointer; }
+.calendar-filter input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; padding: 0; margin: 0; font-size: .8125rem; color: var(--muted); }
+.calendar-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.calendar-weekday { padding: 4px 0; text-align: center; font-size: .75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.calendar-day { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; min-height: 96px; padding: 6px; border: 1px solid var(--divider); border-radius: 10px; background: white; color: var(--text); text-align: left; font: inherit; }
+.calendar-day:hover { background: #f8fafc; border-color: #94a3b8; }
+.calendar-day.outside { background: #f8fafc; color: #64748b; }
+.calendar-day.outside .calendar-chip { opacity: .75; }
+.calendar-day[aria-pressed="true"] { border: 2px solid var(--accent); background: #eff6ff; padding: 5px; }
+.calendar-day-number { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: .875rem; font-weight: 650; }
+.calendar-day.today .calendar-day-number { background: var(--accent); color: white; }
+.calendar-day-tasks { display: grid; gap: 3px; min-width: 0; }
+.calendar-chip { display: block; padding: 2px 6px; border-left: 3px solid; border-radius: 4px; font-size: .6875rem; font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-more { font-size: .6875rem; color: var(--muted); padding-left: 2px; }
+.calendar-dots { display: none; gap: 3px; flex-wrap: wrap; }
+.calendar-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.calendar-chip.tone-overdue { border-color: #b91c1c; background: #fef2f2; color: #991b1b; }
+.calendar-chip.tone-pending { border-color: #64748b; background: #f1f5f9; color: #334155; }
+.calendar-chip.tone-progress { border-color: #2563eb; background: #eff6ff; color: #1e40af; }
+.calendar-chip.tone-done { border-color: #15803d; background: #f0fdf4; color: #166534; text-decoration: line-through; }
+.calendar-dot.tone-overdue { background: #b91c1c; }
+.calendar-dot.tone-pending { background: #64748b; }
+.calendar-dot.tone-progress { background: #2563eb; }
+.calendar-dot.tone-done { background: #15803d; }
+.calendar-day-panel { padding: 22px; display: grid; gap: 10px; position: sticky; top: 20px; }
+.calendar-day-panel h2::first-letter { text-transform: uppercase; }
+.calendar-task-list { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 10px; }
+.calendar-task { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--divider); border-left: 4px solid; border-radius: 10px; background: white; }
+.calendar-task.tone-overdue { border-left-color: #b91c1c; }
+.calendar-task.tone-pending { border-left-color: #64748b; }
+.calendar-task.tone-progress { border-left-color: #2563eb; }
+.calendar-task.tone-done { border-left-color: #15803d; }
+.calendar-task-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.calendar-task h4 { margin: 0; font-size: .9375rem; line-height: 1.4; }
+.calendar-task .help { font-size: .8125rem; overflow-wrap: anywhere; }
+.calendar-task .text-link { justify-self: start; min-height: 40px; gap: 4px; }
+.calendar-task .badge { flex-shrink: 0; padding: 3px 8px; font-size: .6875rem; }
+.tone-badge-overdue { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.tone-badge-progress { border-color: #bfdbfe; background: #eff6ff; color: #1e40af; }
+.tone-badge-done { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
+.calendar-undated { margin-top: 24px; padding: 6px 22px 18px; }
+.calendar-undated summary { min-height: 48px; padding: 12px 0; cursor: pointer; font-weight: 650; }
+.calendar-undated > .help { margin-bottom: 10px; }
+@media (max-width: 1100px) {
+  .calendar-layout { grid-template-columns: minmax(0, 1fr); }
+  .calendar-day-panel { position: static; }
+}
+@media (max-width: 700px) {
+  .calendar-card { padding: 14px; }
+  .calendar-grid { gap: 3px; }
+  .calendar-day { min-height: 56px; padding: 4px; align-items: center; }
+  .calendar-day[aria-pressed="true"] { padding: 3px; }
+  .calendar-chip, .calendar-more { display: none; }
+  .calendar-dots { display: flex; justify-content: center; }
+  .calendar-filter { margin-left: 0; }
+  .calendar-toolbar h2 { min-width: 0; flex: 1; }
+}
+
+/* ==========================================================================
    7. Diseño Responsive y Preferencias del Sistema (Movimiento y Contraste)
    ========================================================================== */
 @media (max-width: 1150px) {
@@ -387,7 +469,7 @@ audio { display: block; width: 100%; margin: 16px 0 10px; }
   .app-shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .sidebar { position: static; height: auto; padding: 16px 20px; border-right: 0; border-bottom: 1px solid var(--divider); gap: 0; }
   .brand { width: fit-content; }
-  .main-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; background: white; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid #cbd5e1; box-shadow: 0 -4px 20px #0f172a06; }
+  .main-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; background: white; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid #cbd5e1; box-shadow: 0 -4px 20px #0f172a06; }
   .nav-link { flex-direction: column; justify-content: center; gap: 5px; min-height: 60px; padding: 8px 4px; font-size: .8125rem; line-height: 1.2; text-align: center; border-radius: 8px; }
   .nav-link[aria-current="page"] { box-shadow: none; }
   .sidebar-note { display: none; }

@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 import database
 from analysis_service import availability
 from audio_formats import ALLOWED_EXTENSIONS, FORMAT_ERROR, MAX_AUDIO_BYTES
-from meetings import router as meetings_router
+from meetings import router as meetings_router, tasks_router
 from jobs import router as jobs_router
 from live_sessions import router as live_router, manager as live_manager
 from jobs_service import recover_workspaces
@@ -62,6 +62,7 @@ app.add_middleware(
 )
 
 app.include_router(meetings_router)
+app.include_router(tasks_router)
 app.include_router(jobs_router)
 app.include_router(live_router)
 

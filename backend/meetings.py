@@ -8,6 +8,13 @@ from schemas import CrearReunion, EditarPendiente, ResolverPropuesta, NombrarHab
 from process_control import ProcessingCancelled
 
 router = APIRouter(prefix="/api/reuniones", tags=["Reuniones y pendientes"])
+tasks_router = APIRouter(prefix="/api/pendientes", tags=["Reuniones y pendientes"])
+
+
+@tasks_router.get("")
+def list_tasks():
+    """Tasks of all meetings; the calendar resolves spoken deadlines from the meeting date."""
+    return database.list_tasks()
 logger = logging.getLogger("uvicorn.error")
 
 

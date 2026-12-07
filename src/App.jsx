@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, CircleStop, HardDrive, History, LayoutList, NotebookPen, Plus, Radio } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, CircleStop, HardDrive, History, LayoutList, NotebookPen, Plus, Radio } from "lucide-react";
 import { EmptyState } from "./components/UI.jsx";
 import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import NewMeeting from "./pages/NewMeeting.jsx";
 import Results from "./pages/Results.jsx";
 import MeetingHistory from "./pages/MeetingHistory.jsx";
 import LiveMeeting from "./pages/LiveMeeting.jsx";
+import Calendar from "./pages/Calendar.jsx";
 import { analyzeMeeting, checkHealth, createReviewedMeeting, getMeeting, deleteMeeting, updateTask, startJob, getJob, cancelJob, cancelAnalysis, resolveProposal } from "./services/api.js";
 
 import { createNoteSaver } from "./lib/noteSaving.js";
@@ -21,6 +22,7 @@ const navigation = [
   { path: "/nueva", label: "Nueva reunión", icon: Plus },
   { path: "/en-vivo", label: "En vivo", icon: Radio },
   { path: "/resultados", label: "Resultados", icon: LayoutList },
+  { path: "/calendario", label: "Calendario", icon: CalendarDays },
   { path: "/historial", label: "Historial", icon: History },
 ];
 function readStorage(key) { try { return localStorage.getItem(key) || ""; } catch { return ""; } }
@@ -292,6 +294,7 @@ export default function App() {
           {route === "/en-vivo" && <LiveMeeting />}
           {route === "/resultados" && <Results key={selectedId || "empty"} meeting={meeting} loading={loading} loadError={loadError}
             onRefresh={refreshMeeting} onRetry={retryAnalysis} onReview={reviewTranscript} onCancel={cancelMeetingAnalysis} onResolve={resolveCandidate} saveStates={saveStates} noteDrafts={noteDrafts} onNoteChange={changeNote} onSaveTask={saveTask} />}
+          {route === "/calendario" && <Calendar version={historyVersion} />}
           {route === "/historial" && <MeetingHistory onOpen={openMeeting} onDelete={removeMeeting} version={historyVersion} />}
           {!current && <div className="card"><EmptyState title="No encontramos esta página" action={<a href="#/nueva" className="button secondary"><ArrowLeft size={18} aria-hidden="true" />Volver a Nueva reunión</a>}><p>Puedes continuar desde el formulario principal.</p></EmptyState></div>}
         </main>
